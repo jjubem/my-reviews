@@ -966,7 +966,7 @@ function render() {
         ${x.tags ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<button type="button" class="cat-pill" style="margin-right:0;padding:1px 6px;font-size:10.5px;cursor:pointer;border:1px solid rgba(103,232,249,0.25);background:rgba(103,232,249,0.08);color:#67e8f9" onclick="filterTag='${t.replace(/'/g,"\\'")}';render()">#${t}</button>`).join("")}</div>` : ""}
       </div>
     </div>`;
-  }).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!</div>`;
+  }).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${isAdmin() ? '아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!' : '아직 등록된 리뷰가 없어. (보기는 누구나, 작성은 관리자만 — 오른쪽 위 🔒 관리자)'}</div>`;
 }
 
 function renderBannerView() {
