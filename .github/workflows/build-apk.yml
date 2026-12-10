@@ -16,17 +16,20 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Capacitor
         run: |
           mkdir -p www
           printf '%s' '<!DOCTYPE html><meta charset="utf-8"><script>location.replace("https://my-reviews-yev9.onrender.com/")</script>' > www/index.html
           npm init -y
-          npm i @capacitor/core@6 @capacitor/android@6
-          npm i -D @capacitor/cli@6
-          printf '%s' '{"appId":"com.jjubem.myreviews","appName":"내 리뷰 보관소","webDir":"www","server":{"url":"https://my-reviews-yev9.onrender.com"}}' > capacitor.config.json
+          npm i @capacitor/core@7 @capacitor/android@7
+          npm i -D @capacitor/cli@7
           npx cap add android
           npx cap sync android
+      - name: Icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 make_icons.py icon.png android/app/src/main/res
       - name: Build
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - name: Copy
