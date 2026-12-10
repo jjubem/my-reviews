@@ -1,0 +1,11 @@
+{
+  "appId": "com.jjubem.myreviews",
+  "appName": "내 리뷰 보관소",
+  "webDir": "www",
+  "server": {
+    "url": "https://my-reviews-yev9.onrender.com"
+  },
+  "android": {
+    "adjustMarginsForEdgeToEdge": "force"
+  }
+}
