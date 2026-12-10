@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+  <link rel="manifest" href="manifest.webmanifest">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 리뷰 보관소</title>
+<style>
+  :root {
+    --bg: #0f1116;
+    --surface: #181c24;
+    --surface-2: #222834;
+    --border: rgba(255,255,255,0.08);
+    --text: #f3f5f8;
+    --muted: #98a2b3;
+    --accent: #fbbf24;
+    --accent-dim: rgba(251,191,36,0.16);
+    --good: #66cc33;
+    --mid: #ffcc33;
+    --bad: #ff0000;
+    --steam-bg: #1b2838;
+    --steam-fg: #66c0f4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px; line-height: 1.5;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 14px; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .btn {
+    background: var(--accent); color: #111; border: none; border-radius: 10px;
+    padding: 9px 14px; font-weight: 800; font-size: 13px; cursor: pointer;
+  }
+  .btn-sec {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; }
+  .kpi .v { font-family: "Barlow Condensed", sans-serif; font-size: 24px; font-weight: 700; }
+  .kpi .k { font-size: 11px; color: var(--muted); }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px; margin-bottom: 12px;
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip {
+    padding: 5px 11px; border-radius: 99px; font-size: 12px; font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+  }
+  .chip.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  input, select, textarea {
+    width: 100%; padding: 9px 11px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text); font-family: inherit; font-size: 14px;
+  }
+  textarea { min-height: 70px; resize: vertical; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 680px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Iconic Metacritic UI */
+  .mc-box {
+    display: flex; align-items: center; gap: 9px;
+    background: #111318; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px; padding: 6px 9px;
+  }
+  .mc-square {
+    width: 40px; height: 40px; border-radius: 7px;
+    display: grid; place-items: center; flex-shrink: 0;
+    font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 20px; color: #fff;
+  }
+  .m-good { background: var(--good); color: #fff; }
+  .m-mid { background: var(--mid); color: #111; }
+  .m-bad { background: var(--bad); color: #fff; }
+  .m-none { background: var(--surface-2); color: var(--muted); font-size: 14px; }
+  .mc-meta { line-height: 1.2; }
+  .mc-label { font-size: 9px; font-weight: 800; letter-spacing: 0.7px; color: var(--muted); }
+  .mc-verdict { font-size: 11px; font-weight: 700; color: var(--text); margin-top: 1px; }
+
+  .steam-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--steam-bg); border: 1px solid rgba(102,192,244,0.3);
+    color: var(--steam-fg); border-radius: 8px; padding: 4px 8px;
+    font-size: 11px; font-weight: 700; text-decoration: none;
+  }
+
+  /* 5-Star half-step touch input */
+  .star-picker { display: inline-flex; align-items: center; gap: 6px; user-select: none; padding: 4px 0; }
+  .star-slot { position: relative; width: 46px; height: 46px; cursor: pointer; }
+  .star-hit-l, .star-hit-r {
+    position: absolute; top: 0; bottom: 0; width: 50%; z-index: 2;
+  }
+  .star-hit-l { left: 0; }
+  .star-hit-r { right: 0; }
+  .star-row-view { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
+
+  .cover-thumb {
+    width: 74px; height: 104px; object-fit: cover; border-radius: 9px;
+    background: var(--surface-2); border: 1px solid var(--border); flex-shrink: 0;
+  }
+  .cover-sm {
+    width: 38px; height: 50px; object-fit: cover; border-radius: 6px;
+    background: var(--surface-2); flex-shrink: 0;
+  }
+
+  .rev-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 13px; padding: 11px 12px; display: flex; gap: 12px; align-items: stretch;
+  }
+  .rev-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
+  .rev-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .rev-badges { display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .mc-mini {
+    width: 28px; height: 28px; border-radius: 6px;
+    display: grid; place-items: center; flex-shrink: 0;
+    font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 15px;
+    text-decoration: none;
+  }
+  .icon-edit-btn {
+    padding: 4px 8px; border-radius: 7px; font-size: 11px; font-weight: 700;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    flex-shrink: 0;
+  }
+  .rev-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .steam-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--steam-bg); border: 1px solid rgba(102,192,244,0.3);
+    color: var(--steam-fg); border-radius: 6px; padding: 3px 7px;
+    font-size: 11px; font-weight: 700; text-decoration: none; white-space: nowrap;
+  }
+  .view-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .view-tab {
+    flex: 1; padding: 9px 12px; border-radius: 11px; font-weight: 800; font-size: 13px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    text-align: center;
+  }
+  .view-tab.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  .banner-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 13px; margin-bottom: 14px;
+  }
+  .banner-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
+  }
+  .banner-strip {
+    display: flex; width: fit-content; min-width: min(100%, 150px); max-width: 100%;
+    height: 220px; border-radius: 12px; overflow: hidden;
+    background: #0b0d12; border: 1px solid rgba(255,255,255,0.1);
+  }
+  @media (min-width: 720px) { .banner-strip { height: 290px; } }
+  .banner-slice {
+    flex: 1 1 140px; min-width: 0; max-width: 160px; position: relative; cursor: pointer; overflow: hidden;
+    border-right: 1px solid rgba(0,0,0,0.45);
+  }
+  @media (min-width: 720px) { .banner-slice { max-width: 210px; } }
+  .banner-order-bar {
+    position: absolute; inset: auto 4px 6px 4px; display: flex; justify-content: center; gap: 6px; z-index: 5;
+  }
+  .banner-move-btn {
+    padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(15,17,23,0.86); color: #fff; font-size: 13px; font-weight: 800; cursor: pointer;
+  }
+  .banner-slice:last-child { border-right: none; }
+  .banner-slice img {
+    width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.25s;
+  }
+  .banner-slice:hover img { transform: scale(1.04); }
+  .banner-slice-empty {
+    width: 100%; height: 100%; display: grid; place-items: center; padding: 8px;
+    text-align: center; font-size: 12px; font-weight: 700; color: var(--muted);
+    background: linear-gradient(160deg, #1b2232, #0f131c);
+  }
+  .banner-grad {
+    position: absolute; inset: auto 0 0 0; padding: 28px 6px 7px;
+    background: linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.45) 55%, transparent 100%);
+    color: #fff; text-align: center;
+  }
+  .banner-title {
+    font-size: 11px; font-weight: 800; line-height: 1.2;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .banner-star { font-size: 10px; font-weight: 800; color: #facc15; margin-top: 2px; }
+  .cat-pill {
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+    background: var(--surface-2); color: var(--muted); margin-right: 6px;
+  }
+  .search-res-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 9px; background: var(--surface-2);
+    border: 1px solid var(--border); cursor: pointer; margin-top: 6px;
+  }
+  .search-res-item:hover { border-color: var(--accent); }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+    display: none; place-items: center; padding: 16px; z-index: 120;
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal-box {
+    width: 100%; max-width: 340px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 16px; padding: 16px;
+  }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom));
+    transform: translateX(-50%); background: var(--accent); color: #111;
+    padding: 9px 16px; border-radius: 99px; font-weight: 800; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: 0.2s; z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>⭐ 내 리뷰 보관소</h1>
+      <div class="sub">게임 · 영화 · 잡다한 것들 내 별점 &amp; 메타크리틱 · 스팀 · 로튼토마토 비교</div>
+    </div>
+    <button class="btn" onclick="toggleForm()">➕ 리뷰 쓰기</button>
+  </header>
+
+  <div class="kpi-row" id="kpis"></div>
+
+  <div class="card" id="formCard" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong id="formTitle">📝 새 리뷰 기록</strong>
+      <button class="btn-sec" onclick="toggleForm(false)">닫기</button>
+    </div>
+    <div class="grid-2" style="margin-bottom:10px">
+      <div>
+        <label>작품/대상 이름 (한글·영문 다 검색돼요!)</label>
+        <div style="display:flex;gap:6px">
+          <input id="fTitle" placeholder="예: Elden Ring, 엘든 링, 기생충">
+          <button class="btn-sec" id="btnSearch" onclick="searchCritic()" style="white-space:nowrap">🔍 점수 찾기</button>
+        </div>
+      </div>
+      <div>
+        <label>카테고리</label>
+        <select id="fCat">
+          <option value="게임">🎮 게임</option>
+          <option value="영화">🎬 영화</option>
+          <option value="드라마">📺 드라마/시리즈</option>
+          <option value="책">📚 책/만화</option>
+          <option value="기타">✨ 기타 잡다</option>
+        </select>
+      </div>
+    </div>
+    <div id="criticResults" style="margin-bottom:10px"></div>
+
+    <div class="grid-2" style="margin-bottom:10px">
+      <div>
+        <label>내 별점 (별 왼쪽=반칸 · 오른쪽=한칸): <strong id="ratingLbl" style="color:var(--accent)">4.0 ★</strong></label>
+        <div class="star-picker" id="starPicker"></div>
+      </div>
+      <div>
+        <label>메타크리틱 점수 (선택 · 0~100)</label>
+        <input id="fMeta" type="number" min="0" max="100" placeholder="검색으로 자동 입력 or 직접 입력">
+      </div>
+    </div>
+    <div style="margin-bottom:10px">
+      <label>📷 표지 사진 직접 올리기 (검색에 없거나 내 사진 쓰고 싶을 때)</label>
+      <div style="display:flex;align-items:center;gap:8px">
+        <input type="file" id="fCoverFile" accept="image/*" onchange="handleCoverUpload(this)" style="padding:6px">
+        <span id="coverUploadStatus" class="sub"></span>
+      </div>
+    </div>
+    <input id="fCriticUrl" type="hidden">
+    <input id="fSteamLabel" type="hidden">
+    <input id="fSteamPct" type="hidden">
+    <input id="fSteamUrl" type="hidden">
+    <input id="fCoverUrl" type="hidden">
+    <input id="fReleaseDate" type="hidden">
+    <div style="margin-bottom:10px">
+      <label>🏷️ 내 태그 (쉼표로 구분 · 예: 공포, 캡콤, 마블시리즈)</label>
+      <input id="fTags" placeholder="예: 공포, 캡콤, 인생작">
+      <div id="tagSuggestions" class="chips" style="margin:6px 0 0"></div>
+    </div>
+    <div style="margin-bottom:10px">
+      <label>한줄평 / 감상</label>
+      <textarea id="fComment" placeholder="어땠는지 솔직한 감상 남겨줘!"></textarea>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn" style="flex:1" id="btnSaveReview" onclick="saveReview()">💾 저장하기</button>
+      <button class="btn-sec" id="btnDeleteInEdit" style="display:none;color:#f87171;border-color:rgba(248,113,113,0.4)" onclick="askDelete(editingId)">🗑️ 삭제</button>
+    </div>
+  </div>
+
+  <div class="view-tabs" id="viewTabs">
+    <button class="view-tab active" data-v="list" onclick="setViewMode('list')">📋 리뷰 목록</button>
+    <button class="view-tab" data-v="banner" onclick="setViewMode('banner')">🎬 시리즈 배너</button>
+  </div>
+
+  <div class="chips" id="catChips"></div>
+  <div class="chips" id="tagChips"></div>
+  <div class="chips" id="sortChips"></div>
+  <div class="grid-2" id="list"></div>
+  <div id="bannerView" style="display:none"></div>
+</div>
+<div class="modal-backdrop" id="detailModal" onclick="if(event.target===this)closeDetailModal()">
+  <div class="modal-box" style="max-width:390px" id="detailModalBody"></div>
+</div>
+<div class="modal-backdrop" id="delModal">
+  <div class="modal-box">
+    <strong style="font-size:16px;display:block;margin-bottom:6px">리뷰를 삭제할까요?</strong>
+    <div class="sub" id="delModalDesc" style="margin-bottom:14px">삭제한 리뷰는 복구할 수 없어요.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn-sec" onclick="closeDelModal()">취소</button>
+      <button class="btn" style="background:#ef4444;color:#fff" onclick="confirmDelete()">삭제 확인</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast">저장됐어요!</div>
+
+<script>
+let items = (window.initialData && window.initialData.items) || [];
+let viewMode = "list";
+let filterCat = "전체";
+let filterTag = "전체";
+let bannerTag = "전체";
+let sortBy = "new";
+let tagsExpanded = false;
+let editingOrderTag = null;
+let formRating = 4.0;
+
+function getOrderedBannerGroup(tag) {
+  const raw = items.filter(x => (x.tags || "").split(",").map(s => s.trim()).includes(tag));
+  try {
+    const saved = JSON.parse(localStorage.getItem("rev_banner_order_" + tag) || "[]");
+    if (Array.isArray(saved) && saved.length) {
+      const rank = new Map(saved.map((id, i) => [Number(id), i]));
+      return [...raw].sort((a, b) => {
+        const ra = rank.has(a.id) ? rank.get(a.id) : 99999;
+        const rb = rank.has(b.id) ? rank.get(b.id) : 99999;
+        return ra - rb;
+      });
+    }
+  } catch (e) {}
+  return [...raw].sort((a, b) => {
+    const da = a.release_date || "9999-99-99";
+    const db = b.release_date || "9999-99-99";
+    if (da !== db) return da.localeCompare(db);
+    return a.id - b.id;
+  });
+}
+
+window.moveBannerItem = function(tag, id, dir) {
+  const group = getOrderedBannerGroup(tag);
+  const idx = group.findIndex(x => x.id === id);
+  const next = idx + dir;
+  if (idx < 0 || next < 0 || next >= group.length) return;
+  const arr = group.map(x => x.id);
+  [arr[idx], arr[next]] = [arr[next], arr[idx]];
+  localStorage.setItem("rev_banner_order_" + tag, JSON.stringify(arr));
+  render();
+};
+let editingId = null;
+let pendingDeleteId = null;
+
+window.setViewMode = function(m) {
+  viewMode = m;
+  render();
+};
+
+window.closeDetailModal = function() {
+  document.getElementById("detailModal").classList.remove("open");
+};
+
+window.openDetailModal = function(id) {
+  const x = items.find(it => it.id === id);
+  if (!x) return;
+  const img = bestCover(x);
+  document.getElementById("detailModalBody").innerHTML = `
+    <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:10px">
+      ${coverImgTag(x, "cover-thumb")}
+      <div style="min-width:0;flex:1">
+        <div class="sub" style="margin-bottom:3px">${x.category} · ${x.created_at || ""}</div>
+        <strong style="font-size:16px;display:block;margin-bottom:6px">${x.title}</strong>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          ${renderStarsReadonly(x.rating, 18)}
+          ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:24px;height:24px;font-size:13px">${x.metascore}</span>` : ""}
+        </div>
+      </div>
+    </div>
+    ${x.comment ? `<div style="font-size:13px;line-height:1.5;margin-bottom:10px;padding:9px 10px;border-radius:10px;background:var(--surface-2)">${x.comment}</div>` : ""}
+    ${x.tags ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<span class="cat-pill">#${t}</span>`).join("")}</div>` : ""}
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn-sec" onclick="closeDetailModal()">닫기</button>
+      <button class="btn" onclick="closeDetailModal();editReview(${x.id})">✏️ 편집</button>
+    </div>
+  `;
+  document.getElementById("detailModal").classList.add("open");
+};
+
+window.downloadBannerPNG = async function(tag) {
+  const list = getOrderedBannerGroup(tag);
+  if (!list.length) return;
+  toast("배너 이미지 만드는 중...");
+  const H = 680;
+  const W = list.length <= 2 ? list.length * 420 : 1500;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0b0d12";
+  ctx.fillRect(0, 0, W, H);
+
+  const sliceW = W / list.length;
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    const x0 = i * sliceW;
+    const src = bestCover(it);
+    if (src) {
+      try {
+        const img = await new Promise((res, rej) => {
+          const im = new Image();
+          im.crossOrigin = "anonymous";
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = src;
+        });
+        const scale = Math.max(sliceW / img.width, H / img.height);
+        const dw = img.width * scale, dh = img.height * scale;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x0, 0, sliceW, H);
+        ctx.clip();
+        ctx.drawImage(img, x0 + (sliceW - dw) / 2, (H - dh) / 2, dw, dh);
+        ctx.restore();
+      } catch (e) {}
+    }
+    if (i > 0) {
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.fillRect(x0 - 1, 0, 2, H);
+    }
+  }
+
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = `series-${tag}.png`;
+  a.click();
+  toast("배너 PNG 저장 완료!");
+};
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1800);
+}
+function bestCover(x) {
+  if (x.cover_url && x.cover_url.startsWith("http")) return coverSrc(x.cover_url);
+  return x.cover_data || (x.cover_url ? coverSrc(x.cover_url) : "");
+}
+function coverImgTag(x, cls) {
+  const src = bestCover(x);
+  if (!src) return "";
+  const fb = (x.cover_data && x.cover_url && x.cover_url.startsWith("http")) ? ` onerror="this.onerror=null;this.src='${x.cover_data}'"` : "";
+  return `<img class="${cls}" src="${src}"${fb} alt="">`;
+}
+
+function resetForm() {
+  editingId = null;
+  formRating = 4.0;
+  ["fTitle","fMeta","fCriticUrl","fSteamLabel","fSteamPct","fSteamUrl","fCoverUrl","fReleaseDate","fTags","fComment"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("fCat").value = "게임";
+  document.getElementById("fCoverFile").value = "";
+  document.getElementById("coverUploadStatus").textContent = "";
+  document.getElementById("criticResults").innerHTML = "";
+  document.getElementById("formTitle").textContent = "📝 새 리뷰 기록";
+  document.getElementById("btnSaveReview").textContent = "💾 저장하기";
+  document.getElementById("btnDeleteInEdit").style.display = "none";
+}
+
+function toggleForm(force) {
+  const el = document.getElementById("formCard");
+  const show = force !== undefined ? force : el.style.display === "none";
+  if (show && force === undefined) resetForm();
+  el.style.display = show ? "block" : "none";
+  if (show) { renderStarPicker(); renderTagSuggestions(); }
+}
+
+function getAllTags() {
+  const counts = {};
+  items.forEach(x => (x.tags || "").split(",").forEach(t => {
+    const k = t.trim();
+    if (k) counts[k] = (counts[k] || 0) + 1;
+  }));
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+}
+
+function renderTagSuggestions() {
+  const box = document.getElementById("tagSuggestions");
+  const all = getAllTags();
+  if (!all.length) { box.innerHTML = ""; return; }
+  box.innerHTML = all.map(t => `<button type="button" class="chip" onclick="appendTag('${t.replace(/'/g,"\\'")}')">+ #${t}</button>`).join("");
+}
+
+window.appendTag = function(t) {
+  const inp = document.getElementById("fTags");
+  const cur = inp.value.split(",").map(s => s.trim().replace(/^#/,"")).filter(Boolean);
+  if (!cur.includes(t)) cur.push(t);
+  inp.value = cur.join(", ");
+};
+
+window.editReview = function(id) {
+  const x = items.find(r => r.id === id);
+  if (!x) return;
+  editingId = id;
+  formRating = Number(x.rating) || 4.0;
+  document.getElementById("fTitle").value = x.title || "";
+  document.getElementById("fCat").value = x.category || "게임";
+  document.getElementById("fMeta").value = x.metascore !== null && x.metascore !== undefined ? x.metascore : "";
+  document.getElementById("fCriticUrl").value = x.critic_url || "";
+  document.getElementById("fSteamLabel").value = x.steam_label || "";
+  document.getElementById("fSteamPct").value = x.steam_pct !== null && x.steam_pct !== undefined ? x.steam_pct : "";
+  document.getElementById("fSteamUrl").value = x.steam_url || "";
+  document.getElementById("fCoverUrl").value = x.cover_url || "";
+  document.getElementById("fReleaseDate").value = x.release_date || "";
+  document.getElementById("fTags").value = x.tags || "";
+  document.getElementById("fComment").value = x.comment || "";
+  document.getElementById("coverUploadStatus").textContent = x.cover_url ? "✓ 기존 표지 유지됨" : "";
+  document.getElementById("criticResults").innerHTML = "";
+  document.getElementById("formTitle").textContent = "✏️ 리뷰 편집";
+  document.getElementById("btnSaveReview").textContent = "💾 수정 저장";
+  document.getElementById("btnDeleteInEdit").style.display = "inline-block";
+  document.getElementById("formCard").style.display = "block";
+  renderStarPicker();
+  renderTagSuggestions();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+window.askDelete = function(id) {
+  const x = items.find(r => r.id === id);
+  pendingDeleteId = id;
+  document.getElementById("delModalDesc").textContent = x ? `'${x.title}' 리뷰를 정말 삭제할까요?` : "삭제한 리뷰는 복구할 수 없어요.";
+  document.getElementById("delModal").classList.add("open");
+};
+
+window.closeDelModal = function() {
+  pendingDeleteId = null;
+  document.getElementById("delModal").classList.remove("open");
+};
+
+window.confirmDelete = async function() {
+  if (!pendingDeleteId) return;
+  const id = pendingDeleteId;
+  closeDelModal();
+  const res = await fetch(`api/reviews/${id}`, { method: "DELETE" });
+  const data = await res.json();
+  if (data.ok) {
+    items = data.items || [];
+    if (editingId === id) { resetForm(); toggleForm(false); }
+    toast("삭제됨");
+    render();
+  }
+};
+
+function metaCls(s) {
+  if (s === null || s === undefined || s === "") return "m-none";
+  const n = Number(s);
+  if (n >= 75) return "m-good";
+  if (n >= 50) return "m-mid";
+  return "m-bad";
+}
+
+function metaVerdict(s) {
+  if (s === null || s === undefined || s === "") return "미집계";
+  const n = Number(s);
+  if (n >= 90) return "Universal Acclaim";
+  if (n >= 75) return "Generally Favorable";
+  if (n >= 50) return "Mixed or Average";
+  return "Unfavorable";
+}
+
+function starSvg(fillMode, size) {
+  // fillMode: "full" | "half" | "empty"
+  const uid = "hg" + Math.random().toString(36).slice(2, 8);
+  const path = "M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z";
+  let fill = "none";
+  let defs = "";
+  if (fillMode === "full") fill = "#fbbf24";
+  else if (fillMode === "half") {
+    defs = `<defs><linearGradient id="${uid}"><stop offset="50%" stop-color="#fbbf24"/><stop offset="50%" stop-color="transparent"/></linearGradient></defs>`;
+    fill = `url(#${uid})`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="display:block">${defs}<path d="${path}" fill="${fill}" stroke="#fbbf24" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+}
+
+function renderStarsReadonly(val, size = 16) {
+  let out = `<span class="star-row-view">`;
+  for (let i = 1; i <= 5; i++) {
+    const m = val >= i ? "full" : val >= i - 0.5 ? "half" : "empty";
+    out += starSvg(m, size);
+  }
+  return out + `<strong style="margin-left:5px;color:var(--accent);font-size:13px">${Number(val).toFixed(1)}</strong></span>`;
+}
+
+function renderStarPicker() {
+  const el = document.getElementById("starPicker");
+  let html = "";
+  for (let i = 1; i <= 5; i++) {
+    const m = formRating >= i ? "full" : formRating >= i - 0.5 ? "half" : "empty";
+    html += `<div class="star-slot">
+      <div class="star-hit-l" onclick="setFormRating(${i - 0.5})"></div>
+      <div class="star-hit-r" onclick="setFormRating(${i})"></div>
+      ${starSvg(m, 46)}
+    </div>`;
+  }
+  el.innerHTML = html;
+  document.getElementById("ratingLbl").textContent = formRating.toFixed(1) + " ★";
+}
+
+window.setFormRating = function(v) {
+  formRating = v;
+  renderStarPicker();
+};
+
+function coverSrc(u) {
+  if (!u) return "";
+  return u.startsWith("data:") ? u : `api/cover?u=${encodeURIComponent(u)}`;
+}
+
+window.handleCoverUpload = function(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 320;
+      const scale = Math.min(1, maxW / img.width);
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      document.getElementById("fCoverUrl").value = c.toDataURL("image/jpeg", 0.82);
+      document.getElementById("coverUploadStatus").textContent = "✓ 사진 준비됨";
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+async function searchCritic() {
+  const q = document.getElementById("fTitle").value.trim();
+  if (!q) { toast("제목 먼저 입력해 줘!"); return; }
+  const box = document.getElementById("criticResults");
+  box.innerHTML = `<div class="sub">메타크리틱 · 스팀 · 로튼토마토 검색 중...</div>`;
+  try {
+    const res = await fetch(`api/search-critic?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    const list = data.results || [];
+    if (!list.length) {
+      box.innerHTML = `<div class="sub">검색 결과가 없어. 영문이나 스팀 게임명으로 다시 검색해 봐!</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="sub">아래에서 선택하면 점수와 표지가 자동 입력돼:</div>` + list.map(x => `
+      <div class="search-res-item" onclick='pickCritic(${JSON.stringify(x).replace(/'/g,"&#39;")})'>
+        <div style="display:flex;align-items:center;gap:9px;min-width:0">
+          ${x.cover_url ? `<img class="cover-sm" src="${coverSrc(x.cover_url)}" alt="">` : ""}
+          <div style="min-width:0">
+            <strong>${x.title}</strong>
+            <div class="sub">${x.kind}${x.year ? " · " + x.year : ""} · ${x.source}${x.steam_label ? " · " + (x.steam_label.startsWith("🍅") || x.steam_label.startsWith("🍿") ? x.steam_label : "👍 " + x.steam_label + (x.steam_pct !== null ? " (" + x.steam_pct + "%)" : "")) : ""}</div>
+          </div>
+        </div>
+        <div class="mc-box" style="padding:4px 7px">
+          <div class="mc-square ${metaCls(x.score)}" style="width:32px;height:32px;font-size:16px">${x.score ?? "-"}</div>
+        </div>
+      </div>
+    `).join("");
+  } catch (e) {
+    box.innerHTML = `<div class="sub">검색 중 오류가 났어.</div>`;
+  }
+}
+
+window.pickCritic = function(x) {
+  document.getElementById("fTitle").value = x.title;
+  if (["게임","영화"].includes(x.kind)) document.getElementById("fCat").value = x.kind;
+  else if (x.kind === "시리즈") document.getElementById("fCat").value = "드라마";
+  document.getElementById("fMeta").value = x.score !== null && x.score !== undefined ? x.score : "";
+  document.getElementById("fCriticUrl").value = x.url || "";
+  document.getElementById("fSteamLabel").value = x.steam_label || "";
+  document.getElementById("fSteamPct").value = x.steam_pct !== null && x.steam_pct !== undefined ? x.steam_pct : "";
+  document.getElementById("fSteamUrl").value = x.steam_url || "";
+  document.getElementById("fCoverUrl").value = x.cover_url || "";
+  document.getElementById("fReleaseDate").value = x.release_date || x.year || "";
+  const preview = [];
+  if (x.score !== null && x.score !== undefined) preview.push(`Metascore ${x.score}`);
+  if (x.steam_label) {
+    const isRT = x.steam_label.startsWith("🍅") || x.steam_label.startsWith("🍿");
+    preview.push(isRT ? `로튼토마토 ${x.steam_label}` : `Steam ${x.steam_label}${x.steam_pct !== null ? " " + x.steam_pct + "%" : ""}`);
+  }
+  document.getElementById("criticResults").innerHTML = `<div class="sub" style="color:var(--good)">✓ ${x.title} (${preview.join(" / ") || "점수 없음"}) 선택됨</div>`;
+};
+
+async function saveReview() {
+  const title = document.getElementById("fTitle").value.trim();
+  if (!title) { toast("제목을 입력해 줘!"); return; }
+  const body = {
+    title,
+    category: document.getElementById("fCat").value,
+    rating: formRating,
+    metascore: document.getElementById("fMeta").value,
+    critic_url: document.getElementById("fCriticUrl").value,
+    steam_label: document.getElementById("fSteamLabel").value,
+    steam_pct: document.getElementById("fSteamPct").value,
+    steam_url: document.getElementById("fSteamUrl").value,
+    cover_url: document.getElementById("fCoverUrl").value,
+    release_date: document.getElementById("fReleaseDate").value,
+    tags: document.getElementById("fTags").value.trim(),
+    comment: document.getElementById("fComment").value.trim()
+  };
+  const url = editingId ? `api/reviews/${editingId}` : "api/reviews";
+  const method = editingId ? "PUT" : "POST";
+  const res = await fetch(url, {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (data.ok) {
+    const wasEdit = !!editingId;
+    items = data.items || [];
+    resetForm();
+    toggleForm(false);
+    toast(wasEdit ? "수정 저장 완료!" : "리뷰 저장 완료!");
+    render();
+  }
+}
+
+function render() {
+  const avgStar = items.length ? (items.reduce((a,b) => a + Number(b.rating), 0) / items.length).toFixed(2) : "-";
+  const withMeta = items.filter(x => x.metascore !== null && x.metascore !== undefined);
+  const avgMeta = withMeta.length ? Math.round(withMeta.reduce((a,b) => a + Number(b.metascore), 0) / withMeta.length) : "-";
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><div class="v">${items.length}</div><div class="k">총 리뷰</div></div>
+    <div class="kpi"><div class="v" style="color:var(--accent)">${avgStar}</div><div class="k">내 평균 별점</div></div>
+    <div class="kpi"><div class="v" style="color:var(--good)">${avgMeta}</div><div class="k">평균 메타스코어</div></div>
+  `;
+
+  const cats = ["전체", "게임", "영화", "드라마", "책", "기타"];
+  document.getElementById("catChips").innerHTML = cats.map(c =>
+    `<button class="chip ${filterCat===c?'active':''}" onclick="filterCat='${c}';render()">${c}</button>`
+  ).join("");
+  const allTags = getAllTags();
+  if (filterTag !== "전체" && !allTags.includes(filterTag)) filterTag = "전체";
+  const tagBox = document.getElementById("tagChips");
+  if (!allTags.length) {
+    tagBox.innerHTML = "";
+  } else {
+    tagBox.innerHTML = ["전체", ...allTags].map(t =>
+      `<button class="chip ${filterTag===t?'active':''}" onclick="filterTag='${t.replace(/'/g,"\\'")}';render()">${t==='전체'?'🏷️ 전체 태그':'#'+t}</button>`
+    ).join("");
+    const btns = [...tagBox.children];
+    const rowTops = [];
+    btns.forEach(b => { if (!rowTops.includes(b.offsetTop)) rowTops.push(b.offsetTop); });
+    if (rowTops.length > 2) {
+      if (!tagsExpanded) {
+        const cutTop = rowTops[2];
+        let cutIdx = btns.findIndex(b => b.offsetTop >= cutTop);
+        if (cutIdx > 1) cutIdx -= 1;
+        const hiddenCnt = btns.length - cutIdx;
+        btns.slice(cutIdx).forEach(b => b.remove());
+        tagBox.insertAdjacentHTML("beforeend", `<button class="chip" style="border-style:dashed;color:var(--accent)" onclick="tagsExpanded=true;render()">+ 더보기 (${hiddenCnt})</button>`);
+      } else {
+        tagBox.insertAdjacentHTML("beforeend", `<button class="chip" style="border-style:dashed;color:var(--muted)" onclick="tagsExpanded=false;render()">접기 ▲</button>`);
+      }
+    }
+  }
+
+  document.getElementById("sortChips").innerHTML = [
+    ["new","최신순"], ["star","내 별점순"], ["meta","메타스코어순"]
+  ].map(([k,l]) => `<button class="chip ${sortBy===k?'active':''}" onclick="sortBy='${k}';render()">${l}</button>`).join("");
+
+  let list = items.filter(x => {
+    if (filterCat !== "전체" && x.category !== filterCat) return false;
+    if (filterTag !== "전체") {
+      const ts = (x.tags || "").split(",").map(s => s.trim()).filter(Boolean);
+      if (!ts.includes(filterTag)) return false;
+    }
+    return true;
+  });
+  if (sortBy === "star") list = [...list].sort((a,b) => b.rating - a.rating);
+  else if (sortBy === "meta") list = [...list].sort((a,b) => (b.metascore||0) - (a.metascore||0));
+
+  document.querySelectorAll("#viewTabs .view-tab").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.v === viewMode);
+  });
+
+  const isBanner = viewMode === "banner";
+  document.getElementById("catChips").style.display = isBanner ? "none" : "flex";
+  document.getElementById("tagChips").style.display = isBanner ? "none" : "flex";
+  document.getElementById("sortChips").style.display = isBanner ? "none" : "flex";
+  document.getElementById("list").style.display = isBanner ? "none" : "grid";
+  document.getElementById("bannerView").style.display = isBanner ? "block" : "none";
+
+  if (isBanner) {
+    renderBannerView();
+    return;
+  }
+
+  document.getElementById("list").innerHTML = list.map(x => {
+    const extBadge = x.steam_label ? (() => {
+      const isRT = x.steam_label.startsWith("🍅") || x.steam_label.startsWith("🍿") || (x.steam_url || "").includes("rottentomatoes.com");
+      const style = isRT ? 'style="background:rgba(250,50,10,0.14);border-color:rgba(250,50,10,0.35);color:#ff6b4a"' : "";
+      const pctText = (x.steam_pct !== null && x.steam_pct !== undefined) ? ` ${x.steam_pct}%` : "";
+      const txt = isRT ? x.steam_label : (x.steam_pct !== null && x.steam_pct !== undefined ? `👍 ${x.steam_label}${pctText}` : `👍 ${x.steam_label}`);
+      return `<a class="steam-pill" ${style} href="${x.steam_url || '#'}">${txt}</a>`;
+    })() : "";
+
+    const mcBadge = (x.metascore !== null && x.metascore !== undefined)
+      ? `<a class="mc-mini ${metaCls(x.metascore)}" href="${x.critic_url || '#'}" title="Metascore ${x.metascore}">${x.metascore}</a>`
+      : "";
+
+    return `
+    <div class="rev-card">
+      ${coverImgTag(x, "cover-thumb")}
+      <div class="rev-body">
+        <div class="rev-head">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px">
+              <span class="cat-pill" style="margin-right:0">${x.category}</span>
+              <strong style="font-size:15px;line-height:1.25">${x.title}</strong>
+            </div>
+          </div>
+          <div class="rev-badges">
+            ${extBadge}
+            ${mcBadge}
+            <button class="icon-edit-btn" onclick="editReview(${x.id})">✏️</button>
+          </div>
+        </div>
+        <div class="rev-meta-row">
+          ${renderStarsReadonly(x.rating, 18)}
+          <span class="sub" style="margin-left:auto">${x.created_at || ""}</span>
+        </div>
+        ${x.comment ? `<div style="font-size:12.5px;line-height:1.45;opacity:0.9;white-space:pre-wrap">${x.comment}</div>` : ""}
+        ${x.tags ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<button type="button" class="cat-pill" style="margin-right:0;padding:1px 6px;font-size:10.5px;cursor:pointer;border:1px solid rgba(103,232,249,0.25);background:rgba(103,232,249,0.08);color:#67e8f9" onclick="filterTag='${t.replace(/'/g,"\\'")}';render()">#${t}</button>`).join("")}</div>` : ""}
+      </div>
+    </div>`;
+  }).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!</div>`;
+}
+
+function renderBannerView() {
+  const bv = document.getElementById("bannerView");
+  const allTags = getAllTags();
+  if (!allTags.length) {
+    bv.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);padding:26px">
+      <div style="font-size:26px;margin-bottom:8px">🎬</div>
+      <b>아직 태그가 달린 작품이 없어!</b>
+      <div class="sub" style="margin-top:6px">리뷰에 <b>#프롬</b>, <b>#바이오하자드</b> 같은 태그를 달아두면<br>여기에 세로 포스터 N분할 배너가 자동으로 완성돼!</div>
+    </div>`;
+    return;
+  }
+  const chips = `
+    <div class="chips">
+      <button class="chip ${bannerTag === '전체' ? 'active' : ''}" onclick="bannerTag='전체';render()">전체 시리즈 (${allTags.length})</button>
+      ${allTags.map(t => `<button class="chip ${bannerTag === t ? 'active' : ''}" onclick="bannerTag='${t.replace(/'/g,"\\'")}';render()">#${t}</button>`).join("")}
+    </div>
+  `;
+  const targetTags = bannerTag === "전체" ? allTags : allTags.filter(t => t === bannerTag);
+  const cards = targetTags.map(tag => {
+    const group = getOrderedBannerGroup(tag);
+    const isOrd = editingOrderTag === tag;
+    const avg = (group.reduce((a, b) => a + Number(b.rating), 0) / group.length).toFixed(1);
+    const slices = group.map((x, idx) => {
+      const imgTag = coverImgTag(x, "");
+      const moveCtrls = isOrd ? `
+        <div class="banner-order-bar" onclick="event.stopPropagation()">
+          ${idx > 0 ? `<button class="banner-move-btn" onclick="moveBannerItem('${tag.replace(/'/g,"\\'")}', ${x.id}, -1)">◀</button>` : ""}
+          ${idx < group.length - 1 ? `<button class="banner-move-btn" onclick="moveBannerItem('${tag.replace(/'/g,"\\'")}', ${x.id}, 1)">▶</button>` : ""}
+        </div>
+      ` : "";
+      return `
+        <div class="banner-slice" onclick="${isOrd ? '' : `openDetailModal(${x.id})`}">
+          ${imgTag || `<div class="banner-slice-empty">${x.title}</div>`}
+          ${moveCtrls}
+        </div>
+      `;
+    }).join("");
+    return `
+      <div class="banner-card">
+        <div class="banner-head">
+          <div>
+            <strong style="font-size:15px">#${tag}</strong>
+            <span class="sub" style="margin-left:6px">${group.length}작품 · 평균 ★ ${avg}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn-sec" onclick="editingOrderTag=(editingOrderTag==='${tag.replace(/'/g,"\\'")}'?null:'${tag.replace(/'/g,"\\'")}');render()">${isOrd ? "✅ 완료" : "↕️ 순서"}</button>
+            <button class="btn-sec" onclick="downloadBannerPNG('${tag.replace(/'/g,"\\'")}')">🖼️ 저장</button>
+          </div>
+        </div>
+        <div class="banner-strip">${slices}</div>
+      </div>
+    `;
+  }).join("");
+  bv.innerHTML = chips + cards;
+}
+
+render();
+</script>
+</body>
+</html>

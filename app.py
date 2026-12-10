@@ -1,0 +1,478 @@
+import base64
+import hashlib
+import io
+import os
+import re
+import sqlite3
+import urllib.parse
+import requests
+from flask import Flask, Response, jsonify, request, send_from_directory
+
+app = Flask(__name__)
+DATA_DIR = os.environ.get("DATA_DIR", ".")
+DB_PATH = os.path.join(DATA_DIR, "reviews.db")
+
+HDR = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+}
+WIKI_HDR = {
+    "User-Agent": "PickleReviewBot/1.0 (https://pickle.ai)"
+}
+STEAM_CK = {
+    "wants_mature_content": "1",
+    "birthtime": "568022401",
+    "Steam_Language": "koreana",
+}
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT '게임',
+            rating REAL NOT NULL DEFAULT 4.0,
+            metascore INTEGER,
+            critic_source TEXT,
+            critic_url TEXT,
+            steam_label TEXT DEFAULT '',
+            steam_pct INTEGER,
+            steam_url TEXT DEFAULT '',
+            comment TEXT DEFAULT '',
+            created_at TEXT DEFAULT (date('now', 'localtime'))
+        )
+        """
+    )
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(reviews)").fetchall()]
+    for col, ddl in [
+        ("steam_label", "ALTER TABLE reviews ADD COLUMN steam_label TEXT DEFAULT ''"),
+        ("steam_pct", "ALTER TABLE reviews ADD COLUMN steam_pct INTEGER"),
+        ("steam_url", "ALTER TABLE reviews ADD COLUMN steam_url TEXT DEFAULT ''"),
+        ("cover_url", "ALTER TABLE reviews ADD COLUMN cover_url TEXT DEFAULT ''"),
+        ("tags", "ALTER TABLE reviews ADD COLUMN tags TEXT DEFAULT ''"),
+        ("release_date", "ALTER TABLE reviews ADD COLUMN release_date TEXT DEFAULT ''"),
+    ]:
+        if col not in cols:
+            conn.execute(ddl)
+    conn.commit()
+    return conn
+
+
+def get_small_cover_data(u):
+    if not u:
+        return ""
+    if u.startswith("data:"):
+        return u
+    if not u.startswith(("https://www.metacritic.com/a/img/", "https://shared.akamai.steamstatic.com/", "https://upload.wikimedia.org/", "https://thumb.wikimedia.org/")):
+        return ""
+    cdir = os.path.join(DATA_DIR, "covers")
+    os.makedirs(cdir, exist_ok=True)
+    key = hashlib.sha256(u.encode()).hexdigest()[:24]
+    fpath = os.path.join(cdir, key + "_xs.jpg")
+    if os.path.exists(fpath) and os.path.getsize(fpath) < 10000:
+        with open(fpath, "rb") as f:
+            return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode("ascii")
+    try:
+        req_hdr = WIKI_HDR if "wikimedia.org" in u else HDR
+        r = requests.get(u, headers=req_hdr, timeout=5)
+        if r.status_code == 200 and r.content:
+            from PIL import Image
+            im = Image.open(io.BytesIO(r.content)).convert("RGB")
+            im.thumbnail((110, 150))
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=55)
+            raw = buf.getvalue()
+            with open(fpath, "wb") as f:
+                f.write(raw)
+            return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+    except Exception:
+        pass
+    return ""
+
+
+def list_reviews(include_covers=False):
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM reviews ORDER BY id DESC").fetchall()
+    conn.close()
+    items = [dict(r) for r in rows]
+    if include_covers:
+        budget = 45000
+        for it in items:
+            if budget <= 0:
+                it["cover_data"] = ""
+                continue
+            cd = get_small_cover_data(it.get("cover_url") or "")
+            if cd and len(cd) <= budget:
+                it["cover_data"] = cd
+                budget -= len(cd)
+            else:
+                it["cover_data"] = ""
+    return items
+
+
+@app.get("/api/load")
+def load():
+    return jsonify(items=list_reviews(include_covers=True))
+
+
+@app.get("/api/search-critic")
+def search_critic():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify(results=[])
+    results = []
+    has_ko = bool(re.search(r"[가-힣]", q))
+    en_queries = [] if has_ko else [q]
+    wiki_results = []
+
+    # 1. Wikipedia (ko first, also resolves English titles for Hangul queries!)
+    for lang in ("ko", "en"):
+        try:
+            wr = requests.get(
+                f"https://{lang}.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrsearch": q,
+                    "gsrlimit": 4 if lang == "ko" else 2,
+                    "prop": "pageimages|langlinks",
+                    "piprop": "thumbnail",
+                    "pithumbsize": 400,
+                    "lllang": "en",
+                    "format": "json",
+                },
+                headers=WIKI_HDR,
+                timeout=4,
+            )
+            if wr.status_code == 200:
+                pages = sorted(
+                    ((wr.json().get("query") or {}).get("pages") or {}).values(),
+                    key=lambda p: p.get("index", 99),
+                )
+                for pg in pages:
+                    if lang == "ko":
+                        for ll in pg.get("langlinks") or []:
+                            en_t = re.sub(r"\s*\([^)]*\)$", "", ll.get("*") or "").strip()
+                            if en_t and en_t not in en_queries:
+                                en_queries.append(en_t)
+                    thumb = (pg.get("thumbnail") or {}).get("source") or ""
+                    if not thumb:
+                        continue
+                    wiki_results.append(
+                        {
+                            "title": pg.get("title") or "",
+                            "kind": "위키백과",
+                            "score": None,
+                            "year": "",
+                            "source": f"Wikipedia({lang})",
+                            "url": f"https://{lang}.wikipedia.org/wiki/{urllib.parse.quote((pg.get('title') or '').replace(' ', '_'))}",
+                            "cover_url": thumb,
+                            "steam_label": "",
+                            "steam_pct": None,
+                            "steam_url": "",
+                        }
+                    )
+        except Exception:
+            pass
+
+    # 2. Metacritic search using English queries (prevents Hangul symbol-album garbage)
+    seen_mc = set()
+    for mq in en_queries[:2]:
+        try:
+            url = f"https://backend.metacritic.com/finder/metacritic/search/{urllib.parse.quote(mq)}/web?offset=0&limit=4"
+            r = requests.get(url, headers=HDR, timeout=5)
+            if r.status_code == 200:
+                items = (r.json().get("data") or {}).get("items") or []
+                for x in items:
+                    tp = x.get("type") or ""
+                    if tp == "music-album":
+                        continue
+                    slug = x.get("slug") or ""
+                    if slug in seen_mc:
+                        continue
+                    seen_mc.add(slug)
+                    kind = "게임" if "game" in tp else "영화" if tp == "movie" else "시리즈" if "show" in tp or "tv" in tp else tp
+                    path_seg = "game" if "game" in tp else "movie" if tp == "movie" else "tv"
+                    score = (x.get("criticScoreSummary") or {}).get("score")
+                    rel_full = (x.get("releaseDate") or "")[:10]
+                    rel = rel_full[:4]
+                    imgs = x.get("images") or []
+                    bp = (imgs[0].get("bucketPath") or "") if imgs else ""
+                    cover = f"https://www.metacritic.com/a/img/catalog{bp}" if bp else ""
+                    results.append(
+                        {
+                            "title": x.get("title") or "",
+                            "kind": kind,
+                            "score": score,
+                            "year": rel,
+                            "release_date": rel_full,
+                            "source": "Metacritic",
+                            "url": f"https://www.metacritic.com/{path_seg}/{slug}/" if slug else "",
+                            "cover_url": cover,
+                            "steam_label": "",
+                            "steam_pct": None,
+                            "steam_url": "",
+                        }
+                    )
+        except Exception:
+            pass
+
+    # 3. Steam search (top 2 matches + Korean review summary)
+    try:
+        sr = requests.get(
+            f"https://store.steampowered.com/api/storesearch/?term={urllib.parse.quote(q)}&l=koreana&cc=KR",
+            headers=HDR,
+            timeout=5,
+        )
+        if sr.status_code == 200:
+            s_items = (sr.json().get("items") or [])[:2]
+            for it in s_items:
+                appid = it.get("id")
+                ms_raw = it.get("metascore")
+                ms = int(ms_raw) if ms_raw and str(ms_raw).isdigit() else None
+                s_label, s_pct, s_rdate = "", None, ""
+                s_url = f"https://store.steampowered.com/app/{appid}/"
+                try:
+                    ap = requests.get(f"{s_url}?l=koreana", headers=HDR, cookies=STEAM_CK, timeout=4)
+                    if ap.status_code == 200:
+                        sums = re.findall(r"game_review_summary[^>]*>([^<]+)<", ap.text)
+                        pcts = re.findall(r"(\d+)%가 긍정적", ap.text)
+                        dm = re.search(r'<div class="date">\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일\s*</div>', ap.text)
+                        if sums:
+                            s_label = sums[0].strip()
+                        if pcts:
+                            s_pct = int(pcts[0])
+                        if dm:
+                            s_rdate = f"{dm.group(1)}-{int(dm.group(2)):02d}-{int(dm.group(3)):02d}"
+                except Exception:
+                    pass
+                cover_url = it.get("tiny_image") or ""
+                if appid:
+                    hi_cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900_2x.jpg"
+                    try:
+                        hr = requests.head(hi_cover, headers=HDR, timeout=3)
+                        if hr.status_code == 200:
+                            cover_url = hi_cover
+                        else:
+                            cover_url = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appid}/header.jpg"
+                    except Exception:
+                        pass
+                results.append(
+                    {
+                        "title": it.get("name") or "",
+                        "kind": "게임",
+                        "score": ms,
+                        "year": s_rdate[:4],
+                        "release_date": s_rdate,
+                        "source": "Steam",
+                        "url": "",
+                        "cover_url": cover_url,
+                        "steam_label": s_label,
+                        "steam_pct": s_pct,
+                        "steam_url": s_url,
+                    }
+                )
+    except Exception:
+        pass
+
+    # 4. Rotten Tomatoes search (movies & TV)
+    rt_map = {}
+    for mq in en_queries[:2]:
+        if rt_map:
+            break
+        try:
+            rr = requests.get(
+                f"https://www.rottentomatoes.com/search?search={urllib.parse.quote(mq)}",
+                headers=HDR,
+                timeout=5,
+            )
+            if rr.status_code == 200:
+                rows = re.findall(r"<search-page-media-row([^>]*)>(.*?)</search-page-media-row>", rr.text, re.S)
+                for attrs, body in rows[:2]:
+                    um = re.search(r'href="(https://www\.rottentomatoes\.com/(m|tv)/[^"]+)"', body)
+                    tm = re.search(r'data-qa="info-name"[^>]*>(.*?)</a>', body, re.S)
+                    if not um or not tm:
+                        continue
+                    rt_url = um.group(1)
+                    rt_kind = "시리즈" if um.group(2) == "tv" else "영화"
+                    rt_title = re.sub(r"\s+", " ", tm.group(1)).strip()
+                    ym = re.search(r'releaseyear="(\d{4})"', attrs)
+                    rt_year = ym.group(1) if ym else ""
+                    tom_pct, pop_pct = None, None
+                    try:
+                        dp = requests.get(rt_url, headers=HDR, timeout=4)
+                        if dp.status_code == 200:
+                            cm = re.search(r'"criticsScore"\s*:\s*\{[^}]*"scorePercent"\s*:\s*"(\d+)%"', dp.text)
+                            am = re.search(r'"audienceScore"\s*:\s*\{[^}]*"scorePercent"\s*:\s*"(\d+)%"', dp.text)
+                            if cm:
+                                tom_pct = int(cm.group(1))
+                            if am:
+                                pop_pct = int(am.group(1))
+                    except Exception:
+                        pass
+                    if tom_pct is None and pop_pct is None:
+                        continue
+                    parts = []
+                    if tom_pct is not None:
+                        parts.append(f"🍅 {tom_pct}%")
+                    if pop_pct is not None:
+                        parts.append(f"🍿 {pop_pct}%")
+                    rt_label = " · ".join(parts)
+                    rt_map[rt_title.lower()] = (rt_label, tom_pct, rt_url)
+                    results.append(
+                        {
+                            "title": rt_title,
+                            "kind": rt_kind,
+                            "score": None,
+                            "year": rt_year,
+                            "source": "Rotten Tomatoes",
+                            "url": "",
+                            "cover_url": "",
+                            "steam_label": rt_label,
+                            "steam_pct": tom_pct,
+                            "steam_url": rt_url,
+                        }
+                    )
+        except Exception:
+            pass
+
+    for r_item in results:
+        if r_item.get("source") == "Metacritic" and r_item.get("kind") in ("영화", "시리즈"):
+            hit = rt_map.get((r_item.get("title") or "").lower())
+            if hit:
+                r_item["steam_label"], r_item["steam_pct"], r_item["steam_url"] = hit
+
+    results.extend(wiki_results[:4])
+    return jsonify(results=results)
+
+
+@app.get("/api/cover")
+def cover_proxy():
+    u = (request.args.get("u") or "").strip()
+    if not u.startswith(("https://www.metacritic.com/a/img/", "https://shared.akamai.steamstatic.com/", "https://upload.wikimedia.org/", "https://thumb.wikimedia.org/")):
+        return Response(status=404)
+    cdir = os.path.join(DATA_DIR, "covers")
+    os.makedirs(cdir, exist_ok=True)
+    key = hashlib.sha256(u.encode()).hexdigest()[:24]
+    fpath = os.path.join(cdir, key + "_hd2.jpg")
+    if os.path.exists(fpath) and os.path.getsize(fpath) < 120000:
+        with open(fpath, "rb") as f:
+            return Response(f.read(), mimetype="image/jpeg")
+    try:
+        req_hdr = WIKI_HDR if "wikimedia.org" in u else HDR
+        r = requests.get(u, headers=req_hdr, timeout=7)
+        if r.status_code == 200 and r.content:
+            raw = r.content
+            if len(raw) > 115000:
+                from PIL import Image
+                im = Image.open(io.BytesIO(raw)).convert("RGB")
+                im.thumbnail((500, 750))
+                for q in (82, 70, 58, 45):
+                    buf = io.BytesIO()
+                    im.save(buf, format="JPEG", quality=q)
+                    raw = buf.getvalue()
+                    if len(raw) <= 115000:
+                        break
+            with open(fpath, "wb") as f:
+                f.write(raw)
+            return Response(raw, mimetype="image/jpeg")
+    except Exception:
+        pass
+    return Response(status=404)
+
+
+@app.post("/api/reviews")
+def add_review():
+    d = request.get_json(silent=True) or {}
+    title = (d.get("title") or "").strip()
+    if not title:
+        return jsonify(ok=False, error="제목을 입력해 주세요."), 400
+    category = (d.get("category") or "게임").strip()
+    rating = float(d.get("rating") or 4.0)
+    ms = d.get("metascore")
+    metascore = int(ms) if ms not in (None, "", "null") else None
+    critic_source = (d.get("critic_source") or ("Metacritic" if metascore is not None else "")).strip()
+    critic_url = (d.get("critic_url") or "").strip()
+    steam_label = (d.get("steam_label") or "").strip()
+    sp = d.get("steam_pct")
+    steam_pct = int(sp) if sp not in (None, "", "null") else None
+    steam_url = (d.get("steam_url") or "").strip()
+    cover_url = (d.get("cover_url") or "").strip()
+    raw_tags = d.get("tags") or ""
+    tags = ", ".join(dict.fromkeys(t.strip().lstrip("#") for t in raw_tags.split(",") if t.strip()))
+    release_date = (d.get("release_date") or "").strip()
+    comment = (d.get("comment") or "").strip()
+
+    conn = get_db()
+    cur = conn.execute(
+        """INSERT INTO reviews
+           (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment),
+    )
+    conn.commit()
+    new_id = cur.lastrowid
+    conn.close()
+    return jsonify(ok=True, id=new_id, items=list_reviews(include_covers=True))
+
+
+@app.put("/api/reviews/<int:rid>")
+def update_review(rid):
+    d = request.get_json(silent=True) or {}
+    conn = get_db()
+    row = conn.execute("SELECT * FROM reviews WHERE id = ?", (rid,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify(ok=False, error="not_found"), 404
+    title = (d.get("title") or row["title"]).strip()
+    category = (d.get("category") or row["category"]).strip()
+    rating = float(d.get("rating", row["rating"]))
+    ms = d.get("metascore", row["metascore"])
+    metascore = int(ms) if ms not in (None, "", "null") else None
+    critic_url = d.get("critic_url", row["critic_url"])
+    steam_label = d.get("steam_label", row["steam_label"])
+    sp = d.get("steam_pct", row["steam_pct"])
+    steam_pct = int(sp) if sp not in (None, "", "null") else None
+    steam_url = d.get("steam_url", row["steam_url"])
+    cover_url = d.get("cover_url", row["cover_url"])
+    if "tags" in d:
+        raw_tags = d.get("tags") or ""
+        tags = ", ".join(dict.fromkeys(t.strip().lstrip("#") for t in raw_tags.split(",") if t.strip()))
+    else:
+        tags = row["tags"] if "tags" in row.keys() else ""
+    release_date = (d.get("release_date") if "release_date" in d else (row["release_date"] if "release_date" in row.keys() else "")) or ""
+    comment = d.get("comment", row["comment"])
+    conn.execute(
+        """UPDATE reviews
+           SET title=?, category=?, rating=?, metascore=?, critic_url=?,
+               steam_label=?, steam_pct=?, steam_url=?, cover_url=?, tags=?, release_date=?, comment=?
+           WHERE id=?""",
+        (title, category, rating, metascore, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date.strip(), comment, rid),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify(ok=True, items=list_reviews(include_covers=True))
+
+
+@app.delete("/api/reviews/<int:rid>")
+def delete_review(rid):
+    conn = get_db()
+    conn.execute("DELETE FROM reviews WHERE id = ?", (rid,))
+    conn.commit()
+    conn.close()
+    return jsonify(ok=True, items=list_reviews(include_covers=True))
+
+
+@app.get("/")
+def serve_index():
+    return send_from_directory(".", "index.html")
+
+@app.get("/manifest.webmanifest")
+def serve_manifest():
+    return send_from_directory(".", "manifest.webmanifest")
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
