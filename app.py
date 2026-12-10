@@ -1,8 +1,10 @@
 import base64
 import hashlib
+import hmac
 import io
 import os
 import re
+import ssl
 import sqlite3
 import urllib.parse
 import requests
@@ -11,6 +13,9 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 app = Flask(__name__)
 DATA_DIR = os.environ.get("DATA_DIR", ".")
 DB_PATH = os.path.join(DATA_DIR, "reviews.db")
+DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+ADMIN_PIN = (os.environ.get("ADMIN_PIN") or "1201").strip()
+USE_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 
 HDR = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
@@ -25,40 +30,163 @@ STEAM_CK = {
 }
 
 
+SCHEMA_COMMON_COLS = [
+    ("steam_label", "TEXT DEFAULT ''"),
+    ("steam_pct", "INTEGER"),
+    ("steam_url", "TEXT DEFAULT ''"),
+    ("cover_url", "TEXT DEFAULT ''"),
+    ("tags", "TEXT DEFAULT ''"),
+    ("release_date", "TEXT DEFAULT ''"),
+]
+
+SCHEMA_SQLITE = """
+CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '게임',
+    rating REAL NOT NULL DEFAULT 4.0,
+    metascore INTEGER,
+    critic_source TEXT,
+    critic_url TEXT,
+    steam_label TEXT DEFAULT '',
+    steam_pct INTEGER,
+    steam_url TEXT DEFAULT '',
+    comment TEXT DEFAULT '',
+    created_at TEXT DEFAULT (date('now', 'localtime')),
+    cover_url TEXT DEFAULT '',
+    tags TEXT DEFAULT '',
+    release_date TEXT DEFAULT ''
+)
+"""
+
+SCHEMA_PG = """
+CREATE TABLE IF NOT EXISTS reviews (
+    id SERIAL PRIMARY KEY,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '게임',
+    rating DOUBLE PRECISION NOT NULL DEFAULT 4.0,
+    metascore INTEGER,
+    critic_source TEXT,
+    critic_url TEXT,
+    steam_label TEXT DEFAULT '',
+    steam_pct INTEGER,
+    steam_url TEXT DEFAULT '',
+    comment TEXT DEFAULT '',
+    created_at TEXT DEFAULT to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD'),
+    cover_url TEXT DEFAULT '',
+    tags TEXT DEFAULT '',
+    release_date TEXT DEFAULT ''
+)
+"""
+
+
+class DB:
+    """Thin sqlite/postgres wrapper: SQL uses '?' placeholders in both."""
+
+    def __init__(self):
+        self.pg = USE_PG
+        if self.pg:
+            import pg8000.dbapi as pgdb
+
+            u = urllib.parse.urlparse(DATABASE_URL)
+            qs = urllib.parse.parse_qs(u.query or "")
+            sslmode = (qs.get("sslmode") or ["require"])[0]
+            kwargs = dict(
+                user=urllib.parse.unquote(u.username or ""),
+                password=urllib.parse.unquote(u.password or ""),
+                host=u.hostname,
+                port=u.port or 5432,
+                database=urllib.parse.unquote((u.path or "/postgres").lstrip("/")) or "postgres",
+                timeout=15,
+            )
+            if sslmode != "disable":
+                kwargs["ssl_context"] = ssl.create_default_context()
+            self.conn = pgdb.connect(**kwargs)
+        else:
+            self.conn = sqlite3.connect(DB_PATH, timeout=15)
+            self.conn.row_factory = sqlite3.Row
+
+    def _sql(self, sql):
+        return sql.replace("?", "%s") if self.pg else sql
+
+    def query(self, sql, params=()):
+        cur = self.conn.cursor()
+        cur.execute(self._sql(sql), params)
+        cols = [d[0] for d in (cur.description or [])]
+        return [dict(zip(cols, [v for v in row])) for row in cur.fetchall()]
+
+    def one(self, sql, params=()):
+        rows = self.query(sql, params)
+        return rows[0] if rows else None
+
+    def run(self, sql, params=()):
+        cur = self.conn.cursor()
+        cur.execute(self._sql(sql), params)
+        return cur
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+
+_READY = {"done": False}
+
+
+def ensure_schema(db):
+    if _READY["done"]:
+        return
+    db.run(SCHEMA_PG if db.pg else SCHEMA_SQLITE)
+    if db.pg:
+        for col, typ in SCHEMA_COMMON_COLS:
+            db.run(f"ALTER TABLE reviews ADD COLUMN IF NOT EXISTS {col} {typ}")
+    else:
+        cols = [r["name"] for r in db.query("PRAGMA table_info(reviews)")]
+        for col, typ in SCHEMA_COMMON_COLS:
+            if col not in cols:
+                db.run(f"ALTER TABLE reviews ADD COLUMN {col} {typ}")
+    db.commit()
+    _READY["done"] = True
+
+
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS reviews (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            category TEXT NOT NULL DEFAULT '게임',
-            rating REAL NOT NULL DEFAULT 4.0,
-            metascore INTEGER,
-            critic_source TEXT,
-            critic_url TEXT,
-            steam_label TEXT DEFAULT '',
-            steam_pct INTEGER,
-            steam_url TEXT DEFAULT '',
-            comment TEXT DEFAULT '',
-            created_at TEXT DEFAULT (date('now', 'localtime'))
-        )
-        """
-    )
-    cols = [r["name"] for r in conn.execute("PRAGMA table_info(reviews)").fetchall()]
-    for col, ddl in [
-        ("steam_label", "ALTER TABLE reviews ADD COLUMN steam_label TEXT DEFAULT ''"),
-        ("steam_pct", "ALTER TABLE reviews ADD COLUMN steam_pct INTEGER"),
-        ("steam_url", "ALTER TABLE reviews ADD COLUMN steam_url TEXT DEFAULT ''"),
-        ("cover_url", "ALTER TABLE reviews ADD COLUMN cover_url TEXT DEFAULT ''"),
-        ("tags", "ALTER TABLE reviews ADD COLUMN tags TEXT DEFAULT ''"),
-        ("release_date", "ALTER TABLE reviews ADD COLUMN release_date TEXT DEFAULT ''"),
-    ]:
-        if col not in cols:
-            conn.execute(ddl)
-    conn.commit()
-    return conn
+    db = DB()
+    ensure_schema(db)
+    return db
+
+
+def _given_pin():
+    pin = request.headers.get("X-Admin-Pin")
+    if pin:
+        return pin.strip()
+    body = request.get_json(silent=True)
+    if isinstance(body, dict) and body.get("pin") is not None:
+        return str(body.get("pin")).strip()
+    return (request.args.get("pin") or "").strip()
+
+
+def pin_ok():
+    if not ADMIN_PIN:
+        return True
+    return hmac.compare_digest(_given_pin(), ADMIN_PIN)
+
+
+def pin_required():
+    if pin_ok():
+        return None
+    msg = "PIN이 틀렸어요." if _given_pin() else "관리자 PIN이 필요해요."
+    return jsonify(ok=False, error=msg, error_code="pin_required"), 401
+
+
+@app.post("/api/auth")
+def auth_check():
+    if pin_ok():
+        return jsonify(ok=True)
+    return jsonify(ok=False, error="PIN이 틀렸어요.", error_code="pin_required"), 401
 
 
 def get_small_cover_data(u):
@@ -94,10 +222,9 @@ def get_small_cover_data(u):
 
 
 def list_reviews(include_covers=False):
-    conn = get_db()
-    rows = conn.execute("SELECT * FROM reviews ORDER BY id DESC").fetchall()
-    conn.close()
-    items = [dict(r) for r in rows]
+    db = get_db()
+    items = db.query("SELECT * FROM reviews ORDER BY id DESC")
+    db.close()
     if include_covers:
         budget = 45000
         for it in items:
@@ -115,7 +242,7 @@ def list_reviews(include_covers=False):
 
 @app.get("/api/load")
 def load():
-    return jsonify(items=list_reviews(include_covers=True))
+    return jsonify(items=list_reviews(include_covers=True), storage="postgres" if USE_PG else "sqlite")
 
 
 @app.get("/api/search-critic")
@@ -386,6 +513,9 @@ def cover_proxy():
 
 @app.post("/api/reviews")
 def add_review():
+    denied = pin_required()
+    if denied:
+        return denied
     d = request.get_json(silent=True) or {}
     title = (d.get("title") or "").strip()
     if not title:
@@ -406,63 +536,83 @@ def add_review():
     release_date = (d.get("release_date") or "").strip()
     comment = (d.get("comment") or "").strip()
 
-    conn = get_db()
-    cur = conn.execute(
-        """INSERT INTO reviews
-           (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment),
-    )
-    conn.commit()
-    new_id = cur.lastrowid
-    conn.close()
+    db = get_db()
+    try:
+        if db.pg:
+            row = db.one(
+                """INSERT INTO reviews
+                   (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+                (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment),
+            )
+            new_id = row["id"] if row else None
+        else:
+            cur = db.run(
+                """INSERT INTO reviews
+                   (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment),
+            )
+            new_id = cur.lastrowid
+        db.commit()
+    finally:
+        db.close()
     return jsonify(ok=True, id=new_id, items=list_reviews(include_covers=True))
 
 
 @app.put("/api/reviews/<int:rid>")
 def update_review(rid):
+    denied = pin_required()
+    if denied:
+        return denied
     d = request.get_json(silent=True) or {}
-    conn = get_db()
-    row = conn.execute("SELECT * FROM reviews WHERE id = ?", (rid,)).fetchone()
-    if not row:
-        conn.close()
-        return jsonify(ok=False, error="not_found"), 404
-    title = (d.get("title") or row["title"]).strip()
-    category = (d.get("category") or row["category"]).strip()
-    rating = float(d.get("rating", row["rating"]))
-    ms = d.get("metascore", row["metascore"])
-    metascore = int(ms) if ms not in (None, "", "null") else None
-    critic_url = d.get("critic_url", row["critic_url"])
-    steam_label = d.get("steam_label", row["steam_label"])
-    sp = d.get("steam_pct", row["steam_pct"])
-    steam_pct = int(sp) if sp not in (None, "", "null") else None
-    steam_url = d.get("steam_url", row["steam_url"])
-    cover_url = d.get("cover_url", row["cover_url"])
-    if "tags" in d:
-        raw_tags = d.get("tags") or ""
-        tags = ", ".join(dict.fromkeys(t.strip().lstrip("#") for t in raw_tags.split(",") if t.strip()))
-    else:
-        tags = row["tags"] if "tags" in row.keys() else ""
-    release_date = (d.get("release_date") if "release_date" in d else (row["release_date"] if "release_date" in row.keys() else "")) or ""
-    comment = d.get("comment", row["comment"])
-    conn.execute(
-        """UPDATE reviews
-           SET title=?, category=?, rating=?, metascore=?, critic_url=?,
-               steam_label=?, steam_pct=?, steam_url=?, cover_url=?, tags=?, release_date=?, comment=?
-           WHERE id=?""",
-        (title, category, rating, metascore, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date.strip(), comment, rid),
-    )
-    conn.commit()
-    conn.close()
+    db = get_db()
+    try:
+        row = db.one("SELECT * FROM reviews WHERE id = ?", (rid,))
+        if not row:
+            return jsonify(ok=False, error="not_found"), 404
+        title = (d.get("title") or row["title"]).strip()
+        category = (d.get("category") or row["category"]).strip()
+        rating = float(d.get("rating") or row["rating"] or 4.0)
+        ms = d.get("metascore", row["metascore"])
+        metascore = int(ms) if ms not in (None, "", "null") else None
+        critic_url = d.get("critic_url", row["critic_url"])
+        steam_label = d.get("steam_label", row["steam_label"])
+        sp = d.get("steam_pct", row["steam_pct"])
+        steam_pct = int(sp) if sp not in (None, "", "null") else None
+        steam_url = d.get("steam_url", row["steam_url"])
+        cover_url = d.get("cover_url", row["cover_url"])
+        if "tags" in d:
+            raw_tags = d.get("tags") or ""
+            tags = ", ".join(dict.fromkeys(t.strip().lstrip("#") for t in raw_tags.split(",") if t.strip()))
+        else:
+            tags = row.get("tags") or ""
+        release_date = (d.get("release_date") if "release_date" in d else row.get("release_date")) or ""
+        comment = d.get("comment", row["comment"])
+        db.run(
+            """UPDATE reviews
+               SET title=?, category=?, rating=?, metascore=?, critic_url=?,
+                   steam_label=?, steam_pct=?, steam_url=?, cover_url=?, tags=?, release_date=?, comment=?
+               WHERE id=?""",
+            (title, category, rating, metascore, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date.strip(), comment, rid),
+        )
+        db.commit()
+    finally:
+        db.close()
     return jsonify(ok=True, items=list_reviews(include_covers=True))
 
 
 @app.delete("/api/reviews/<int:rid>")
 def delete_review(rid):
-    conn = get_db()
-    conn.execute("DELETE FROM reviews WHERE id = ?", (rid,))
-    conn.commit()
-    conn.close()
+    denied = pin_required()
+    if denied:
+        return denied
+    db = get_db()
+    try:
+        db.run("DELETE FROM reviews WHERE id = ?", (rid,))
+        db.commit()
+    finally:
+        db.close()
     return jsonify(ok=True, items=list_reviews(include_covers=True))
 
 

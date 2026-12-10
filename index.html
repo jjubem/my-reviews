@@ -225,7 +225,10 @@
       <h1>⭐ 내 리뷰 보관소</h1>
       <div class="sub">게임 · 영화 · 잡다한 것들 내 별점 &amp; 메타크리틱 · 스팀 · 로튼토마토 비교</div>
     </div>
-    <button class="btn" onclick="toggleForm()">➕ 리뷰 쓰기</button>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+      <button class="btn" id="btnNewReview" onclick="toggleForm()" style="display:none">➕ 리뷰 쓰기</button>
+      <button class="btn-sec" id="btnLock" onclick="openLockModal()">🔒 관리자</button>
+    </div>
   </header>
 
   <div class="kpi-row" id="kpis"></div>
@@ -318,6 +321,19 @@
     </div>
   </div>
 </div>
+<div class="modal-backdrop" id="lockModal" onclick="if(event.target===this)closeLockModal()">
+  <div class="modal-box">
+    <strong style="font-size:16px;display:block;margin-bottom:4px">🔓 관리자 잠금 해제</strong>
+    <div class="sub" style="margin-bottom:12px">PIN을 넣으면 리뷰 쓰기·수정·삭제가 열려. 보는 건 누구나 그냥 돼!</div>
+    <label>관리자 PIN</label>
+    <input id="lockPinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="숫자 PIN" onkeydown="if(event.key==='Enter')submitLock()">
+    <div class="sub" id="lockMsg" style="color:#f87171;min-height:17px;margin-top:6px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+      <button class="btn-sec" onclick="closeLockModal()">취소</button>
+      <button class="btn" onclick="submitLock()">잠금 해제</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast">저장됐어요!</div>
 
 <script>
@@ -364,6 +380,96 @@ window.moveBannerItem = function(tag, id, dir) {
 };
 let editingId = null;
 let pendingDeleteId = null;
+let adminPin = localStorage.getItem("rev_admin_pin") || "";
+
+function isAdmin() { return !!adminPin; }
+
+function applyLockUI() {
+  const newBtn = document.getElementById("btnNewReview");
+  const lockBtn = document.getElementById("btnLock");
+  if (!newBtn || !lockBtn) return;
+  if (isAdmin()) {
+    newBtn.style.display = "inline-block";
+    lockBtn.textContent = "🔓 관리자 잠금";
+    lockBtn.style.color = "var(--accent)";
+    lockBtn.style.borderColor = "var(--accent)";
+  } else {
+    newBtn.style.display = "none";
+    lockBtn.textContent = "🔒 관리자";
+    lockBtn.style.color = "";
+    lockBtn.style.borderColor = "";
+    const form = document.getElementById("formCard");
+    if (form) form.style.display = "none";
+  }
+}
+
+window.openLockModal = function() {
+  if (isAdmin()) { lockNow(); return; }
+  document.getElementById("lockMsg").textContent = "";
+  document.getElementById("lockPinInput").value = "";
+  document.getElementById("lockModal").classList.add("open");
+  setTimeout(() => document.getElementById("lockPinInput").focus(), 60);
+};
+
+window.closeLockModal = function() {
+  document.getElementById("lockModal").classList.remove("open");
+};
+
+window.lockNow = function() {
+  adminPin = "";
+  localStorage.removeItem("rev_admin_pin");
+  resetForm();
+  closeDetailModal();
+  applyLockUI();
+  render();
+  toast("🔒 잠금 완료");
+};
+
+async function checkPin(pin) {
+  const res = await fetch("api/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Pin": pin },
+    body: "{}"
+  });
+  return res.ok;
+}
+
+window.submitLock = async function() {
+  const pin = document.getElementById("lockPinInput").value.trim();
+  const msg = document.getElementById("lockMsg");
+  if (!pin) { msg.textContent = "PIN을 입력해 줘."; return; }
+  msg.style.color = "var(--muted)";
+  msg.textContent = "확인 중...";
+  try {
+    if (await checkPin(pin)) {
+      adminPin = pin;
+      localStorage.setItem("rev_admin_pin", pin);
+      closeLockModal();
+      applyLockUI();
+      render();
+      toast("🔓 관리자 잠금 해제!");
+    } else {
+      msg.style.color = "#f87171";
+      msg.textContent = "PIN이 틀렸어. 다시 넣어 봐.";
+    }
+  } catch (e) {
+    msg.style.color = "#f87171";
+    msg.textContent = "통신 오류야. 잠시 후 다시 시도해 줘.";
+  }
+};
+
+async function adminFetch(url, opts) {
+  const o = Object.assign({}, opts || {});
+  o.headers = Object.assign({}, o.headers || {}, { "X-Admin-Pin": adminPin });
+  const res = await fetch(url, o);
+  if (res.status === 401) {
+    adminPin = "";
+    localStorage.removeItem("rev_admin_pin");
+    applyLockUI();
+    render();
+  }
+  return res;
+}
 
 window.setViewMode = function(m) {
   viewMode = m;
@@ -394,7 +500,7 @@ window.openDetailModal = function(id) {
     ${x.tags ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<span class="cat-pill">#${t}</span>`).join("")}</div>` : ""}
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn-sec" onclick="closeDetailModal()">닫기</button>
-      <button class="btn" onclick="closeDetailModal();editReview(${x.id})">✏️ 편집</button>
+      ${isAdmin() ? `<button class="btn" onclick="closeDetailModal();editReview(${x.id})">✏️ 편집</button>` : ""}
     </div>
   `;
   document.getElementById("detailModal").classList.add("open");
@@ -552,8 +658,9 @@ window.confirmDelete = async function() {
   if (!pendingDeleteId) return;
   const id = pendingDeleteId;
   closeDelModal();
-  const res = await fetch(`api/reviews/${id}`, { method: "DELETE" });
+  const res = await adminFetch(`api/reviews/${id}`, { method: "DELETE" });
   const data = await res.json();
+  if (res.status === 401) { toast("관리자 잠금 해제 먼저 해줘!"); openLockModal(); return; }
   if (data.ok) {
     items = data.items || [];
     if (editingId === id) { resetForm(); toggleForm(false); }
@@ -723,10 +830,15 @@ async function saveReview() {
     };
     const url = editingId ? `api/reviews/${editingId}` : "api/reviews";
     const method = editingId ? "PUT" : "POST";
-    const res = await fetch(url, {
+    const res = await adminFetch(url, {
       method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
     });
     const data = await res.json();
+    if (res.status === 401) {
+      toast("관리자 PIN이 필요해! 잠금 해제 먼저 해줘");
+      openLockModal();
+      return;
+    }
     if (!res.ok || !data.ok) {
       toast("저장 실패: " + (data.error || res.status));
       return;
@@ -745,6 +857,7 @@ async function saveReview() {
 }
 
 function render() {
+  applyLockUI();
   const avgStar = items.length ? (items.reduce((a,b) => a + Number(b.rating), 0) / items.length).toFixed(2) : "-";
   const withMeta = items.filter(x => x.metascore !== null && x.metascore !== undefined);
   const avgMeta = withMeta.length ? Math.round(withMeta.reduce((a,b) => a + Number(b.metascore), 0) / withMeta.length) : "-";
@@ -842,7 +955,7 @@ function render() {
           <div class="rev-badges">
             ${extBadge}
             ${mcBadge}
-            <button class="icon-edit-btn" onclick="editReview(${x.id})">✏️</button>
+            ${isAdmin() ? `<button class="icon-edit-btn" onclick="editReview(${x.id})">✏️</button>` : ""}
           </div>
         </div>
         <div class="rev-meta-row">
@@ -912,6 +1025,7 @@ function renderBannerView() {
   bv.innerHTML = chips + cards;
 }
 
+applyLockUI();
 render();
 
 if (!window.initialData) {
@@ -924,6 +1038,12 @@ if (!window.initialData) {
       }
     })
     .catch(() => {});
+}
+
+if (adminPin) {
+  checkPin(adminPin).then(ok => {
+    if (!ok) { adminPin = ""; localStorage.removeItem("rev_admin_pin"); applyLockUI(); render(); }
+  }).catch(() => {});
 }
 </script>
 </body>
