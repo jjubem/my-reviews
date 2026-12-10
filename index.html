@@ -703,33 +703,44 @@ window.pickCritic = function(x) {
 async function saveReview() {
   const title = document.getElementById("fTitle").value.trim();
   if (!title) { toast("제목을 입력해 줘!"); return; }
-  const body = {
-    title,
-    category: document.getElementById("fCat").value,
-    rating: formRating,
-    metascore: document.getElementById("fMeta").value,
-    critic_url: document.getElementById("fCriticUrl").value,
-    steam_label: document.getElementById("fSteamLabel").value,
-    steam_pct: document.getElementById("fSteamPct").value,
-    steam_url: document.getElementById("fSteamUrl").value,
-    cover_url: document.getElementById("fCoverUrl").value,
-    release_date: document.getElementById("fReleaseDate").value,
-    tags: document.getElementById("fTags").value.trim(),
-    comment: document.getElementById("fComment").value.trim()
-  };
-  const url = editingId ? `api/reviews/${editingId}` : "api/reviews";
-  const method = editingId ? "PUT" : "POST";
-  const res = await fetch(url, {
-    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-  });
-  const data = await res.json();
-  if (data.ok) {
+  const btn = document.getElementById("btnSaveReview");
+  const prevTxt = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ 저장 중..."; }
+  try {
+    const body = {
+      title,
+      category: document.getElementById("fCat").value,
+      rating: formRating,
+      metascore: document.getElementById("fMeta").value,
+      critic_url: document.getElementById("fCriticUrl").value,
+      steam_label: document.getElementById("fSteamLabel").value,
+      steam_pct: document.getElementById("fSteamPct").value,
+      steam_url: document.getElementById("fSteamUrl").value,
+      cover_url: document.getElementById("fCoverUrl").value,
+      release_date: document.getElementById("fReleaseDate").value,
+      tags: document.getElementById("fTags").value.trim(),
+      comment: document.getElementById("fComment").value.trim()
+    };
+    const url = editingId ? `api/reviews/${editingId}` : "api/reviews";
+    const method = editingId ? "PUT" : "POST";
+    const res = await fetch(url, {
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      toast("저장 실패: " + (data.error || res.status));
+      return;
+    }
     const wasEdit = !!editingId;
     items = data.items || [];
     resetForm();
     toggleForm(false);
     toast(wasEdit ? "수정 저장 완료!" : "리뷰 저장 완료!");
     render();
+  } catch (e) {
+    toast("저장 중 통신 오류: 잠시 후 다시 눌러 줘!");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt || "💾 저장하기"; }
   }
 }
 
@@ -902,6 +913,18 @@ function renderBannerView() {
 }
 
 render();
+
+if (!window.initialData) {
+  fetch("api/load")
+    .then(r => r.json())
+    .then(d => {
+      if (d && Array.isArray(d.items)) {
+        items = d.items;
+        render();
+      }
+    })
+    .catch(() => {});
+}
 </script>
 </body>
 </html>
