@@ -8,7 +8,7 @@ import sys
 
 from PIL import Image, ImageDraw
 
-BG = (0x12, 0x16, 0x22)
+BG = (0xF8, 0xF8, 0xF7)
 DENSITIES = {
     "mdpi": (48, 108),
     "hdpi": (72, 162),
@@ -64,7 +64,7 @@ def main():
         f.write(
             '<?xml version="1.0" encoding="utf-8"?>\n'
             "<resources>\n"
-            '    <color name="ic_launcher_background">#121622</color>\n'
+            '    <color name="ic_launcher_background">#F8F8F7</color>\n'
             "</resources>\n"
         )
 
