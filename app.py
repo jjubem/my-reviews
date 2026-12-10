@@ -14,7 +14,7 @@ app = Flask(__name__)
 DATA_DIR = os.environ.get("DATA_DIR", ".")
 DB_PATH = os.path.join(DATA_DIR, "reviews.db")
 DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
-ADMIN_PIN = (os.environ.get("ADMIN_PIN") or "1201").strip()
+ADMIN_PIN = (os.environ.get("ADMIN_PIN") or "").strip()
 USE_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 
 HDR = {
@@ -171,11 +171,13 @@ def _given_pin():
 
 def pin_ok():
     if not ADMIN_PIN:
-        return True
+        return False
     return hmac.compare_digest(_given_pin(), ADMIN_PIN)
 
 
 def pin_required():
+    if not ADMIN_PIN:
+        return jsonify(ok=False, error="관리자 기능이 설정되지 않았어요.", error_code="pin_not_configured"), 503
     if pin_ok():
         return None
     msg = "PIN이 틀렸어요." if _given_pin() else "관리자 PIN이 필요해요."
