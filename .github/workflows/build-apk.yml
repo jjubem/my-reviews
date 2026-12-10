@@ -1,0 +1,39 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Capacitor
+        run: |
+          mkdir -p www
+          printf '%s' '<!DOCTYPE html><meta charset="utf-8"><script>location.replace("https://my-reviews-yev9.onrender.com/")</script>' > www/index.html
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/android@6
+          npm i -D @capacitor/cli@6
+          printf '%s' '{"appId":"com.jjubem.myreviews","appName":"내 리뷰 보관소","webDir":"www","server":{"url":"https://my-reviews-yev9.onrender.com"}}' > capacitor.config.json
+          npx cap add android
+          npx cap sync android
+      - name: Build
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Copy
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk my-reviews.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: 내 리뷰 보관소 APK
+          files: my-reviews.apk
+          make_latest: true
