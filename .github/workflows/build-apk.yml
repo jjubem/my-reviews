@@ -6,6 +6,8 @@ on:
     branches: [ main ]
     paths:
       - '.github/workflows/build-apk.yml'
+      - 'icon.png'
+      - 'make_icons.py'
 
 permissions:
   contents: write
@@ -65,12 +67,20 @@ jobs:
             "server": {
               "url": "https://jjubem.github.io/my-reviews/",
               "cleartext": false
+            },
+            "android": {
+              "adjustMarginsForEdgeToEdge": "force"
             }
           }
           JSON
 
           npm install --no-audit --no-fund
           npx cap add android
+
+      - name: Custom launcher icons (Notion-style, off-white #F8F8F7)
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 make_icons.py icon.png android/app/src/main/res
 
       - name: Build debug APK
         run: |
