@@ -585,7 +585,7 @@ window.shareBackupText = async function() {
   await window.copyBackupText();
 };
 
-// 📦 전체 리뷰 JSON 백업 (관리자 전용) — 안드로이드는 공유시트 → 안 되면 백업 모달, 데스크톱은 파일 다운로드
+// 📦 전체 리뷰 JSON 백업 (관리자 전용) — 모바일·앱은 공유 시트(카톡·메일·드라이브·저장)로 바로, 안 되면 백업 모달, 데스크톱은 파일 다운로드
 window.backupJSON = async function() {
   if (!isAdmin()) { toast("관리자 잠금 해제 먼저 해줘!"); return; }
   const fileName = "my-reviews-backup-" + backupDateStr() + ".json";
@@ -598,37 +598,45 @@ window.backupJSON = async function() {
   const text = JSON.stringify(payload, null, 2);
   const ua = navigator.userAgent || "";
   const isAndroid = /Android/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
   const isWebView = /wv\)|Android.*Version\//i.test(ua); // APK·앱 WebView UA
   const isCapacitor = !!(window.Capacitor);
-  const canShareFiles = isAndroid && typeof navigator.canShare === "function" && typeof File !== "undefined";
+  const isMobile = isAndroid || isIOS || isWebView || isCapacitor || /Mobile|Tablet/i.test(ua);
+  const canShare = typeof navigator.share === "function";
 
-  // 1) 안드로이드: 공유시트로 파일 저장 — 실제로 저장됐을 때만 성공 토스트
-  if (canShareFiles) {
-    let shareStarted = false;
+  // 1) 모바일·앱: 공유 시트를 먼저 바로 띄운다 — 카톡·메일·드라이브·파일 저장
+  if (isMobile && canShare) {
+    let file = null;
+    let canShareFile = false;
+    if (typeof File !== "undefined" && typeof Blob !== "undefined") {
+      try {
+        file = new File([new Blob([text], { type: "application/json" })], fileName, { type: "application/json" });
+        canShareFile = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+      } catch (e) {
+        file = null;
+        canShareFile = false;
+      }
+    }
     try {
-      const file = new File([new Blob([text], { type: "application/json" })], fileName, { type: "application/json" });
-      if (navigator.canShare({ files: [file] })) {
-        shareStarted = true;
-        await navigator.share({ files: [file], title: "내 리뷰 보관소 백업" });
-        toast("📦 백업 파일 공유·저장 완료!");
+      if (canShareFile) {
+        // 파일로 공유 → 파일 저장 / 카톡 / 메일 / 드라이브로 바로
+        await navigator.share({ files: [file], title: fileName });
+        toast("📦 백업 파일을 공유했어!");
         return;
       }
+      // 파일 공유가 안 되는 환경: JSON 텍스트로라도 공유 시트를 바로 띄운다
+      await navigator.share({ title: fileName, text: text });
+      toast("📦 백업 JSON을 공유했어!");
+      return;
     } catch (e) {
-      if (e && e.name === "AbortError") {
-        toast("공유를 취소했어 — 여기서 복사해도 돼!");
-        window.openBackupModal(fileName, text, items.length);
-        return;
-      }
-      // 공유 호출 실패 → 아래 백업 모달로
-      if (shareStarted) {
-        window.openBackupModal(fileName, text, items.length);
-        return;
-      }
+      // 사용자가 공유 시트를 그냥 닫은 경우 — 아무 안내 없이 조용히 끝낸다
+      if (e && e.name === "AbortError") return;
+      // 그 밖의 실패만 아래 백업 모달로 폴백
     }
   }
 
-  // 2) 안드로이드·WebView: a.download는 조용히 무시되므로 다운로드 흉내를 버리고 모달로
-  if (isAndroid || isWebView || isCapacitor) {
+  // 2) 모바일·앱인데 공유 API가 없거나 실패: a.download는 조용히 무시되므로 모달로
+  if (isMobile) {
     window.openBackupModal(fileName, text, items.length);
     return;
   }
