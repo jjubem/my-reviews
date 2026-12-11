@@ -572,9 +572,10 @@ window.downloadBannerPNG = async function(tag) {
   const dataUrl = canvas.toDataURL("image/png");
   const fileName = `series-${tag}.png`;
 
-  // 1) 안드로이드/WebView(APK)에서는 공유 시트로 저장·공유
-  try {
-    if (navigator.canShare && typeof File !== "undefined") {
+  // 1) 안드로이드/WebView(APK)에서는 공유 시트로 저장·공유 (데스크톱은 아래 <a download>로)
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
+  if (isAndroid && navigator.canShare && typeof File !== "undefined") {
+    try {
       const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
       if (blob) {
         const file = new File([blob], fileName, { type: "image/png" });
@@ -584,9 +585,9 @@ window.downloadBannerPNG = async function(tag) {
           return;
         }
       }
+    } catch (e) {
+      // 공유 취소·실패하면 아래 저장·미리보기 경로로 계속
     }
-  } catch (e) {
-    if (e && e.name === "AbortError") return; // 사용자가 공유 취소
   }
 
   // 2) 데스크톱 브라우저는 <a download>
