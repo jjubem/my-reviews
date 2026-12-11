@@ -1,42 +1,93 @@
-name: Build APK
+name: Build Android APK
+
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/build-apk.yml'
+
 permissions:
   contents: write
+
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - uses: actions/setup-java@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-      - name: Capacitor
+          java-version: '17'
+
+      - name: Scaffold Capacitor Android project
         run: |
           mkdir -p www
-          printf '%s' '<!DOCTYPE html><meta charset="utf-8"><script>location.replace("https://my-reviews-yev9.onrender.com/")</script>' > www/index.html
-          npm init -y
-          npm i @capacitor/core@7 @capacitor/android@7
-          npm i -D @capacitor/cli@7
+          cat > www/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="ko">
+          <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>내 리뷰 보관소</title></head>
+          <body style="background:#0f1116;color:#f3f5f8;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0">
+          <div>불러오는 중...</div>
+          <script>location.replace("https://jjubem.github.io/my-reviews/");</script>
+          </body></html>
+          HTML
+
+          cat > package.json <<'JSON'
+          {
+            "name": "my-reviews",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "^6.2.0",
+              "@capacitor/android": "^6.2.0"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "^6.2.0"
+            }
+          }
+          JSON
+
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.jjubem.myreviews",
+            "appName": "내 리뷰 보관소",
+            "webDir": "www",
+            "server": {
+              "url": "https://jjubem.github.io/my-reviews/",
+              "cleartext": false
+            }
+          }
+          JSON
+
+          npm install --no-audit --no-fund
           npx cap add android
-          npx cap sync android
-      - name: Icons
+
+      - name: Build debug APK
         run: |
-          python3 -m pip install --quiet pillow
-          python3 make_icons.py icon.png android/app/src/main/res
-      - name: Build
-        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
-      - name: Copy
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk my-reviews.apk
-      - uses: softprops/action-gh-release@v2
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-latest
-          name: 내 리뷰 보관소 APK
+          name: 내 리뷰 보관소 APK (${{ github.run_number }})
+          body: |
+            최신 자동 빌드 APK예요.
+            설치: 폰에서 my-reviews.apk 다운로드 → "출처를 알 수 없는 앱 설치" 허용 → 설치.
           files: my-reviews.apk
           make_latest: true
