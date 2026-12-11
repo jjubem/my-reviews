@@ -647,7 +647,7 @@ function cardCleanText(v) {
     .trim();
 }
 
-function loadCardImage(src) {
+function loadCardImage(src, timeoutMs) {
   return new Promise(function (resolve) {
     if (!src) { resolve(null); return; }
     const im = new Image();
@@ -655,7 +655,7 @@ function loadCardImage(src) {
     const finish = function (v) { if (!done) { done = true; resolve(v); } };
     im.onload = function () { finish(im); };
     im.onerror = function () { finish(null); };
-    setTimeout(function () { finish(null); }, 7000);
+    setTimeout(function () { finish(null); }, timeoutMs || 10000);
     im.src = src;
   });
 }
@@ -740,7 +740,9 @@ async function buildReviewCard(x) {
   ctx.fillRect(0, 0, W, H);
 
   const posterSrc = bestCover(x);
-  const poster = posterSrc ? await loadCardImage(posterSrc) : null;
+  // 표지 프록시가 처음엔 원본을 받아오느라 느릴 수 있어서 한 번 더 시도한다.
+  let poster = posterSrc ? await loadCardImage(posterSrc, 10000) : null;
+  if (!poster && posterSrc) poster = await loadCardImage(posterSrc, 12000);
 
   // 2) 포스터를 흐리게 깔아 분위기 틴트
   if (poster) {
@@ -820,12 +822,14 @@ async function buildReviewCard(x) {
     const bgp = ctx.createLinearGradient(PX, PY, PX + PW, PY + PH);
     bgp.addColorStop(0, "#243044"); bgp.addColorStop(1, "#0f141c");
     ctx.fillStyle = bgp; ctx.fillRect(PX, PY, PW, PH);
-    ctx.font = "800 38px " + CARD_FONT;
-    ctx.fillStyle = "rgba(243,245,248,0.82)";
+    const catKey = cardCleanText(x.category);
+    const glyph = catKey === "영화" ? "🎬" : catKey === "드라마" ? "📺" : catKey === "책" ? "📚" : catKey === "게임" ? "🎮" : "✨";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    const noLines = wrapCardText(ctx, x.title, PW - 64, 4);
-    const startY = PY + PH / 2 - (noLines.length - 1) * 27;
-    for (let i = 0; i < noLines.length; i++) ctx.fillText(noLines[i], PX + PW / 2, startY + i * 54);
+    ctx.font = "800 128px " + CARD_FONT;
+    ctx.fillText(glyph, PX + PW / 2, PY + PH / 2 - 14);
+    ctx.font = "800 30px " + CARD_FONT;
+    ctx.fillStyle = "rgba(243,245,248,0.55)";
+    ctx.fillText(catKey || "내 리뷰", PX + PW / 2, PY + PH / 2 + 92);
     ctx.textAlign = "left";
     ctx.restore();
   }
