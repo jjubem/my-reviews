@@ -226,10 +226,13 @@
       <div class="sub">게임 · 영화 · 잡다한 것들 내 별점 &amp; 메타크리틱 · 스팀 · 로튼토마토 비교</div>
     </div>
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+      <button class="btn-sec" id="btnBackup" onclick="backupJSON()" style="display:none">📦 백업</button>
       <button class="btn" id="btnNewReview" onclick="toggleForm()" style="display:none">➕ 리뷰 쓰기</button>
       <button class="btn-sec" id="btnLock" onclick="openLockModal()">🔒 관리자</button>
     </div>
   </header>
+
+  <div class="sub" id="syncStatus" style="display:none;margin:-6px 0 10px;font-size:12px;color:var(--muted)"></div>
 
   <div class="kpi-row" id="kpis"></div>
 
@@ -302,6 +305,12 @@
     <button class="view-tab" data-v="banner" onclick="setViewMode('banner')">🎬 시리즈 배너</button>
   </div>
 
+  <div id="searchBar" style="display:flex;align-items:center;margin-bottom:12px">
+    <div style="position:relative;flex:1;min-width:0">
+      <input id="searchInput" type="text" placeholder="제목 · 한줄평 · 태그 검색" autocomplete="off" style="padding-right:40px" oninput="setSearchQuery(this.value)">
+      <button type="button" id="searchClear" title="검색어 지우기" onclick="clearSearch()" style="display:none;position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:none;color:var(--muted);font-size:15px;font-weight:700;cursor:pointer;padding:4px 8px;line-height:1">✕</button>
+    </div>
+  </div>
   <div class="chips" id="catChips"></div>
   <div class="chips" id="tagChips"></div>
   <div class="chips" id="sortChips"></div>
@@ -337,7 +346,49 @@
 <div class="toast" id="toast">저장됐어요!</div>
 
 <script>
-let items = (window.initialData && window.initialData.items) || [];
+// 프런트가 GitHub Pages(https://jjubem.github.io/my-reviews/)에서도 돌기 때문에
+// API·표지 프록시는 Render 서버를 가리키게 한다. Render 자체·로컬에서는 상대 경로 그대로.
+const API_BASE = (function () {
+  const h = String((window.location && window.location.hostname) || "").toLowerCase();
+  if (!h || h.endsWith("onrender.com") || h === "localhost" || h === "127.0.0.1") return "";
+  return "https://my-reviews-yev9.onrender.com";
+})();
+function apiUrl(p) {
+  return (API_BASE ? API_BASE + "/" : "") + String(p === null || p === undefined ? "" : p).replace(/^\/+/, "");
+}
+
+// 브라우저 캐시(콜드스타트 없이 즉시 표시용) — 서버가 준 목록을 그대로 담아 둔다.
+const ITEMS_CACHE_KEY = "rev_cache_items";
+function readItemsCache() {
+  try {
+    const raw = localStorage.getItem(ITEMS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.items)) return parsed.items;
+    return null;
+  } catch (e) { return null; }
+}
+function saveItemsCache(list) {
+  if (!Array.isArray(list)) return;
+  try {
+    localStorage.setItem(ITEMS_CACHE_KEY, JSON.stringify(list));
+  } catch (e) {
+    // 용량 초과(QuotaExceededError)면 data: 표지를 빼 가벼운 사본으로 한 번 더 시도
+    try {
+      const light = list.map(function (it) {
+        const c = Object.assign({}, it);
+        if (typeof c.cover_url === "string" && c.cover_url.indexOf("data:") === 0) c.cover_url = "";
+        if (typeof c.cover_data === "string") c.cover_data = "";
+        return c;
+      });
+      localStorage.setItem(ITEMS_CACHE_KEY, JSON.stringify(light));
+    } catch (e2) {}
+  }
+}
+
+const cachedItems = readItemsCache();
+let items = (window.initialData && window.initialData.items) || cachedItems || [];
 let viewMode = "list";
 let filterCat = "전체";
 let filterTag = "전체";
@@ -346,6 +397,8 @@ let sortBy = "new";
 let tagsExpanded = false;
 let editingOrderTag = null;
 let formRating = 4.0;
+let searchQuery = "";
+let criticPickList = [];
 
 // 사용자가 입력한 제목·코멘트·태그를 innerHTML에 넣기 전에 HTML 특수문자를 막아줌
 function esc(s) {
@@ -367,6 +420,80 @@ function jsArg(s) {
     .replace(/\\/g, "\\\\")
     .replace(/'/g, "\\'");
 }
+
+// 리뷰 목록 실시간 검색 (제목·한줄평·태그, 대소문자 무시)
+function matchesSearchItem(x) {
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [x.title, x.comment, x.tags]
+    .map(v => String(v === null || v === undefined ? "" : v))
+    .join(" ")
+    .toLowerCase();
+  return hay.indexOf(q) >= 0;
+}
+
+function setSearchQuery(v) {
+  searchQuery = String(v === null || v === undefined ? "" : v);
+  const clr = document.getElementById("searchClear");
+  if (clr) clr.style.display = searchQuery ? "block" : "none";
+  render();
+}
+
+window.clearSearch = function() {
+  searchQuery = "";
+  const inp = document.getElementById("searchInput");
+  if (inp) { inp.value = ""; inp.focus(); }
+  const clr = document.getElementById("searchClear");
+  if (clr) clr.style.display = "none";
+  render();
+};
+
+function backupDateStr() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+
+// 📦 전체 리뷰 JSON 백업 (관리자 전용) — 안드로이드는 공유시트, 그 외는 파일 다운로드
+window.backupJSON = async function() {
+  if (!isAdmin()) { toast("관리자 잠금 해제 먼저 해줘!"); return; }
+  const fileName = "my-reviews-backup-" + backupDateStr() + ".json";
+  const payload = {
+    app: "내 리뷰 보관소",
+    exported_at: new Date().toISOString(),
+    count: items.length,
+    items: items
+  };
+  const text = JSON.stringify(payload, null, 2);
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
+  if (isAndroid && navigator.canShare && typeof File !== "undefined") {
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const file = new File([blob], fileName, { type: "application/json" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "내 리뷰 보관소 백업" });
+        toast("📦 백업 파일 공유·저장 완료!");
+        return;
+      }
+    } catch (e) {
+      // 공유 취소·실패하면 아래 다운로드 경로로 계속
+    }
+  }
+  try {
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast("📦 " + fileName + " 저장했어!");
+  } catch (e) {
+    toast("백업 저장 실패: 다시 시도해 줘");
+  }
+};
 
 function getOrderedBannerGroup(tag) {
   const raw = items.filter(x => (x.tags || "").split(",").map(s => s.trim()).includes(tag));
@@ -408,14 +535,17 @@ function isAdmin() { return !!adminPin; }
 function applyLockUI() {
   const newBtn = document.getElementById("btnNewReview");
   const lockBtn = document.getElementById("btnLock");
+  const backupBtn = document.getElementById("btnBackup");
   if (!newBtn || !lockBtn) return;
   if (isAdmin()) {
     newBtn.style.display = "inline-block";
+    if (backupBtn) backupBtn.style.display = "inline-block";
     lockBtn.textContent = "🔓 관리자 잠금";
     lockBtn.style.color = "var(--accent)";
     lockBtn.style.borderColor = "var(--accent)";
   } else {
     newBtn.style.display = "none";
+    if (backupBtn) backupBtn.style.display = "none";
     lockBtn.textContent = "🔒 관리자";
     lockBtn.style.color = "";
     lockBtn.style.borderColor = "";
@@ -447,7 +577,7 @@ window.lockNow = function() {
 };
 
 async function checkPin(pin) {
-  const res = await fetch("api/auth", {
+  const res = await fetch(apiUrl("api/auth"), {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Pin": pin },
     body: "{}"
@@ -482,7 +612,7 @@ window.submitLock = async function() {
 async function adminFetch(url, opts) {
   const o = Object.assign({}, opts || {});
   o.headers = Object.assign({}, o.headers || {}, { "X-Admin-Pin": adminPin });
-  const res = await fetch(url, o);
+  const res = await fetch(apiUrl(url), o);
   if (res.status === 401) {
     adminPin = "";
     localStorage.removeItem("rev_admin_pin");
@@ -653,6 +783,8 @@ function loadCardImage(src, timeoutMs) {
     const im = new Image();
     let done = false;
     const finish = function (v) { if (!done) { done = true; resolve(v); } };
+    // 다른 오리진(GitHub Pages → Render 표지 프록시)에서도 캔버스에 그릴 수 있게 CORS 요청
+    try { im.crossOrigin = "anonymous"; } catch (e) {}
     im.onload = function () { finish(im); };
     im.onerror = function () { finish(null); };
     setTimeout(function () { finish(null); }, timeoutMs || 10000);
@@ -1181,6 +1313,7 @@ window.confirmDelete = async function() {
   if (res.status === 401) { toast("관리자 잠금 해제 먼저 해줘!"); openLockModal(); return; }
   if (data.ok) {
     items = data.items || [];
+    saveItemsCache(items);
     if (editingId === id) { resetForm(); toggleForm(false); }
     toast("삭제됨");
     render();
@@ -1249,7 +1382,7 @@ window.setFormRating = function(v) {
 
 function coverSrc(u) {
   if (!u) return "";
-  return u.startsWith("data:") ? u : `api/cover?u=${encodeURIComponent(u)}`;
+  return u.indexOf("data:") === 0 ? u : apiUrl("api/cover") + "?u=" + encodeURIComponent(u);
 }
 
 window.handleCoverUpload = function(input) {
@@ -1279,31 +1412,46 @@ async function searchCritic() {
   const box = document.getElementById("criticResults");
   box.innerHTML = `<div class="sub">메타크리틱 · 스팀 · 로튼토마토 검색 중...</div>`;
   try {
-    const res = await fetch(`api/search-critic?q=${encodeURIComponent(q)}`);
+    const res = await fetch(apiUrl("api/search-critic") + `?q=${encodeURIComponent(q)}`);
     const data = await res.json();
     const list = data.results || [];
     if (!list.length) {
       box.innerHTML = `<div class="sub">검색 결과가 없어. 영문이나 스팀 게임명으로 다시 검색해 봐!</div>`;
       return;
     }
-    box.innerHTML = `<div class="sub">아래에서 선택하면 점수와 표지가 자동 입력돼:</div>` + list.map(x => `
-      <div class="search-res-item" onclick='pickCritic(${JSON.stringify(x).replace(/'/g,"&#39;")})'>
+    criticPickList = list;
+    box.innerHTML = `<div class="sub">아래에서 선택하면 점수와 표지가 자동 입력돼:</div>` + list.map((x, i) => {
+      const steamLabel = String(x.steam_label || "");
+      const steamTxt = esc(steamLabel);
+      const steamLine = steamLabel
+        ? " · " + (steamLabel.startsWith("🍅") || steamLabel.startsWith("🍿")
+            ? steamTxt
+            : "👍 " + steamTxt + (x.steam_pct !== null && x.steam_pct !== undefined ? " (" + esc(x.steam_pct) + "%)" : ""))
+        : "";
+      return `
+      <div class="search-res-item" onclick="pickCriticAt(${i})">
         <div style="display:flex;align-items:center;gap:9px;min-width:0">
-          ${x.cover_url ? `<img class="cover-sm" src="${coverSrc(x.cover_url)}" alt="">` : ""}
+          ${x.cover_url ? `<img class="cover-sm" src="${esc(coverSrc(x.cover_url))}" alt="">` : ""}
           <div style="min-width:0">
-            <strong>${x.title}</strong>
-            <div class="sub">${x.kind}${x.year ? " · " + x.year : ""} · ${x.source}${x.steam_label ? " · " + (x.steam_label.startsWith("🍅") || x.steam_label.startsWith("🍿") ? x.steam_label : "👍 " + x.steam_label + (x.steam_pct !== null ? " (" + x.steam_pct + "%)" : "")) : ""}</div>
+            <strong>${esc(x.title)}</strong>
+            <div class="sub">${esc(x.kind)}${x.year ? " · " + esc(x.year) : ""} · ${esc(x.source || x.critic_source || "")}${steamLine}</div>
           </div>
         </div>
         <div class="mc-box" style="padding:4px 7px">
-          <div class="mc-square ${metaCls(x.score)}" style="width:32px;height:32px;font-size:16px">${x.score ?? "-"}</div>
+          <div class="mc-square ${metaCls(x.score)}" style="width:32px;height:32px;font-size:16px">${esc(x.score ?? "-")}</div>
         </div>
       </div>
-    `).join("");
+    `;
+    }).join("");
   } catch (e) {
     box.innerHTML = `<div class="sub">검색 중 오류가 났어.</div>`;
   }
 }
+
+window.pickCriticAt = function(i) {
+  const x = criticPickList[i];
+  if (x) pickCritic(x);
+};
 
 window.pickCritic = function(x) {
   document.getElementById("fTitle").value = x.title;
@@ -1322,7 +1470,7 @@ window.pickCritic = function(x) {
     const isRT = x.steam_label.startsWith("🍅") || x.steam_label.startsWith("🍿");
     preview.push(isRT ? `로튼토마토 ${x.steam_label}` : `Steam ${x.steam_label}${x.steam_pct !== null ? " " + x.steam_pct + "%" : ""}`);
   }
-  document.getElementById("criticResults").innerHTML = `<div class="sub" style="color:var(--good)">✓ ${x.title} (${preview.join(" / ") || "점수 없음"}) 선택됨</div>`;
+  document.getElementById("criticResults").innerHTML = `<div class="sub" style="color:var(--good)">✓ ${esc(x.title)} (${esc(preview.join(" / ")) || "점수 없음"}) 선택됨</div>`;
 };
 
 async function saveReview() {
@@ -1363,6 +1511,7 @@ async function saveReview() {
     }
     const wasEdit = !!editingId;
     items = data.items || [];
+    saveItemsCache(items);
     resetForm();
     toggleForm(false);
     toast(wasEdit ? "수정 저장 완료!" : "리뷰 저장 완료!");
@@ -1372,6 +1521,18 @@ async function saveReview() {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = prevTxt || "💾 저장하기"; }
   }
+}
+
+function emptyStateHtml() {
+  const q = searchQuery.trim();
+  if (q || filterCat !== "전체" || filterTag !== "전체") {
+    const bits = [];
+    if (q) bits.push("'" + esc(q) + "'");
+    if (filterCat !== "전체") bits.push(esc(filterCat));
+    if (filterTag !== "전체") bits.push("#" + esc(filterTag));
+    return `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">🔍 ${bits.join(" · ")} 조건에 맞는 리뷰가 없어. 검색어나 필터를 바꿔 봐!</div>`;
+  }
+  return `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${isAdmin() ? '아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!' : '아직 등록된 리뷰가 없어. (보기는 누구나, 작성은 관리자만 — 오른쪽 위 🔒 관리자)'}</div>`;
 }
 
 function render() {
@@ -1425,6 +1586,7 @@ function render() {
       const ts = (x.tags || "").split(",").map(s => s.trim()).filter(Boolean);
       if (!ts.includes(filterTag)) return false;
     }
+    if (!matchesSearchItem(x)) return false;
     return true;
   });
   if (sortBy === "star") list = [...list].sort((a,b) => b.rating - a.rating);
@@ -1435,6 +1597,10 @@ function render() {
   });
 
   const isBanner = viewMode === "banner";
+  const searchBar = document.getElementById("searchBar");
+  if (searchBar) searchBar.style.display = isBanner ? "none" : "flex";
+  const searchClr = document.getElementById("searchClear");
+  if (searchClr) searchClr.style.display = (!isBanner && searchQuery) ? "block" : "none";
   document.getElementById("catChips").style.display = isBanner ? "none" : "flex";
   document.getElementById("tagChips").style.display = isBanner ? "none" : "flex";
   document.getElementById("sortChips").style.display = isBanner ? "none" : "flex";
@@ -1485,7 +1651,7 @@ function render() {
         ${x.tags ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<button type="button" class="cat-pill" style="margin-right:0;padding:1px 6px;font-size:10.5px;cursor:pointer;border:1px solid rgba(103,232,249,0.25);background:rgba(103,232,249,0.08);color:#67e8f9" onclick="filterTag='${jsArg(t)}';render()">#${esc(t)}</button>`).join("")}</div>` : ""}
       </div>
     </div>`;
-  }).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${isAdmin() ? '아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!' : '아직 등록된 리뷰가 없어. (보기는 누구나, 작성은 관리자만 — 오른쪽 위 🔒 관리자)'}</div>`;
+  }).join("") || emptyStateHtml();
 }
 
 function renderBannerView() {
@@ -1547,16 +1713,29 @@ function renderBannerView() {
 applyLockUI();
 render();
 
+// 서버 목록을 받아오는 동기화 — 실패해도 캐시된 목록은 그대로 보여 준다.
+async function syncFromServer() {
+  const st = document.getElementById("syncStatus");
+  if (st) { st.textContent = "⏳ 서버 동기화 중..."; st.style.display = "block"; }
+  try {
+    const res = await fetch(apiUrl("api/load"), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const d = await res.json();
+    if (!d || !Array.isArray(d.items)) throw new Error("bad payload");
+    items = d.items;
+    saveItemsCache(items);
+    render();
+    if (st) { st.textContent = ""; st.style.display = "none"; }
+  } catch (e) {
+    if (st) {
+      st.textContent = "📡 오프라인 / 서버 연결 대기 (저장된 기록 표시 중)";
+      st.style.display = "block";
+    }
+  }
+}
+
 if (!window.initialData) {
-  fetch("api/load")
-    .then(r => r.json())
-    .then(d => {
-      if (d && Array.isArray(d.items)) {
-        items = d.items;
-        render();
-      }
-    })
-    .catch(() => {});
+  syncFromServer();
 }
 
 if (adminPin) {

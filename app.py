@@ -191,6 +191,26 @@ def auth_check():
     return jsonify(ok=False, error="PIN이 틀렸어요.", error_code="pin_required"), 401
 
 
+# ── CORS ────────────────────────────────────────────────────────────────
+# 프런트를 GitHub Pages(https://jjubem.github.io/my-reviews/)에서도 열기 때문에
+# 이 서버의 /api/* 를 다른 오리진에서 부를 수 있게 열어 준다.
+# 쿠키·세션을 쓰지 않고 관리자 인증은 X-Admin-Pin 헤더뿐이라 '*' 허용으로 충분하다.
+@app.after_request
+def add_cors_headers(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Pin"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    resp.headers["Access-Control-Max-Age"] = "86400"
+    resp.headers["Vary"] = "Origin"
+    return resp
+
+
+@app.route("/api/<path:_cors_path>", methods=["OPTIONS"])
+def cors_preflight(_cors_path):
+    # preflight(OPTIONS)는 본문 없이 204로 바로 끝낸다 (헤더는 after_request가 붙임)
+    return ("", 204)
+
+
 def get_small_cover_data(u):
     if not u:
         return ""
