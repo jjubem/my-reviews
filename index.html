@@ -209,6 +209,14 @@
     width: 100%; max-width: 340px; background: var(--surface);
     border: 1px solid var(--border); border-radius: 16px; padding: 16px;
   }
+  #backupModal .modal-box { max-width: 460px; }
+  #backupText {
+    min-height: 190px; max-height: 44vh; resize: vertical;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px; line-height: 1.4; white-space: pre; overflow: auto;
+  }
+  .backup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .backup-actions > button { flex: 1 1 auto; padding: 10px 12px; font-size: 12.5px; white-space: nowrap; }
   .toast {
     position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom));
     transform: translateX(-50%); background: var(--accent); color: #111;
@@ -344,6 +352,23 @@
     </div>
   </div>
 </div>
+<div class="modal-backdrop" id="backupModal" onclick="if(event.target===this)closeBackupModal()">
+  <div class="modal-box">
+    <strong style="font-size:16px;display:block;margin-bottom:4px">📦 백업 준비 완료</strong>
+    <div class="sub" style="margin-bottom:10px">
+      <span id="backupFileName" style="color:var(--accent);font-weight:700"></span> · <span id="backupFileMeta"></span><br>
+      안드로이드에선 파일 저장이 조용히 막힐 때가 있어. 아래 JSON을 복사하거나 텍스트로 공유해서 보관해 줘.
+    </div>
+    <textarea id="backupText" readonly spellcheck="false"></textarea>
+    <div class="backup-actions">
+      <button class="btn" onclick="copyBackupText()">📋 JSON 전체 복사</button>
+      <button class="btn-sec" id="btnShareBackupText" onclick="shareBackupText()">📤 텍스트로 공유</button>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px">
+      <button class="btn-sec" onclick="closeBackupModal()">닫기</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast">저장됐어요!</div>
 
 <script>
@@ -455,7 +480,72 @@ function backupDateStr() {
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
 }
 
-// 📦 전체 리뷰 JSON 백업 (관리자 전용) — 안드로이드는 공유시트, 그 외는 파일 다운로드
+// 📦 백업 모달 — 안드로이드 WebView에선 a.download가 조용히 무시되니까
+//    가짜 "저장했어!" 토스트 대신 JSON을 보여주고 복사·공유로 넘긴다.
+window.openBackupModal = function(fileName, text, count) {
+  const modal = document.getElementById("backupModal");
+  if (!modal) { toast("백업 창을 못 열었어. 다시 눌러 줘!"); return; }
+  document.getElementById("backupFileName").textContent = fileName;
+  let sizeLabel = "";
+  try { sizeLabel = (new Blob([text]).size / 1024).toFixed(1) + "KB"; } catch (e) { sizeLabel = ""; }
+  document.getElementById("backupFileMeta").textContent = count + "건" + (sizeLabel ? " · " + sizeLabel : "");
+  document.getElementById("backupText").value = text;
+  const shareBtn = document.getElementById("btnShareBackupText");
+  if (shareBtn) shareBtn.style.display = (typeof navigator.share === "function") ? "inline-block" : "none";
+  modal.classList.add("open");
+};
+
+window.closeBackupModal = function() {
+  const modal = document.getElementById("backupModal");
+  if (modal) modal.classList.remove("open");
+};
+
+window.copyBackupText = async function() {
+  const ta = document.getElementById("backupText");
+  if (!ta) return;
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(ta.value);
+      ok = true;
+    }
+  } catch (e) {
+    ok = false;
+  }
+  if (!ok) {
+    try {
+      ta.removeAttribute("readonly");
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+    ta.setAttribute("readonly", "readonly");
+    ta.blur();
+  }
+  toast(ok ? "📋 클립보드에 복사했어!" : "복사가 막혔어 — 텍스트를 길게 눌러 직접 복사해 줘");
+};
+
+window.shareBackupText = async function() {
+  const ta = document.getElementById("backupText");
+  const nameEl = document.getElementById("backupFileName");
+  if (!ta) return;
+  const fileName = (nameEl && nameEl.textContent) || "my-reviews-backup.json";
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: fileName, text: ta.value });
+      toast("📤 백업 텍스트를 공유했어!");
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return; // 공유 취소
+    }
+  }
+  await window.copyBackupText();
+};
+
+// 📦 전체 리뷰 JSON 백업 (관리자 전용) — 안드로이드는 공유시트 → 안 되면 백업 모달, 데스크톱은 파일 다운로드
 window.backupJSON = async function() {
   if (!isAdmin()) { toast("관리자 잠금 해제 먼저 해줘!"); return; }
   const fileName = "my-reviews-backup-" + backupDateStr() + ".json";
@@ -466,20 +556,44 @@ window.backupJSON = async function() {
     items: items
   };
   const text = JSON.stringify(payload, null, 2);
-  const isAndroid = /Android/i.test(navigator.userAgent || "");
-  if (isAndroid && navigator.canShare && typeof File !== "undefined") {
+  const ua = navigator.userAgent || "";
+  const isAndroid = /Android/i.test(ua);
+  const isWebView = /wv\)|Android.*Version\//i.test(ua); // APK·앱 WebView UA
+  const isCapacitor = !!(window.Capacitor);
+  const canShareFiles = isAndroid && typeof navigator.canShare === "function" && typeof File !== "undefined";
+
+  // 1) 안드로이드: 공유시트로 파일 저장 — 실제로 저장됐을 때만 성공 토스트
+  if (canShareFiles) {
+    let shareStarted = false;
     try {
-      const blob = new Blob([text], { type: "application/json" });
-      const file = new File([blob], fileName, { type: "application/json" });
+      const file = new File([new Blob([text], { type: "application/json" })], fileName, { type: "application/json" });
       if (navigator.canShare({ files: [file] })) {
+        shareStarted = true;
         await navigator.share({ files: [file], title: "내 리뷰 보관소 백업" });
         toast("📦 백업 파일 공유·저장 완료!");
         return;
       }
     } catch (e) {
-      // 공유 취소·실패하면 아래 다운로드 경로로 계속
+      if (e && e.name === "AbortError") {
+        toast("공유를 취소했어 — 여기서 복사해도 돼!");
+        window.openBackupModal(fileName, text, items.length);
+        return;
+      }
+      // 공유 호출 실패 → 아래 백업 모달로
+      if (shareStarted) {
+        window.openBackupModal(fileName, text, items.length);
+        return;
+      }
     }
   }
+
+  // 2) 안드로이드·WebView: a.download는 조용히 무시되므로 다운로드 흉내를 버리고 모달로
+  if (isAndroid || isWebView || isCapacitor) {
+    window.openBackupModal(fileName, text, items.length);
+    return;
+  }
+
+  // 3) 데스크톱 브라우저: 기존 파일 다운로드
   try {
     const blob = new Blob([text], { type: "application/json" });
     const url = URL.createObjectURL(blob);
