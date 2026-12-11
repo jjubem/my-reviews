@@ -244,7 +244,7 @@ def list_reviews(include_covers=False):
 
 @app.get("/api/load")
 def load():
-    return jsonify(items=list_reviews(include_covers=True), storage="postgres" if USE_PG else "sqlite")
+    return jsonify(items=list_reviews(include_covers=False), storage="postgres" if USE_PG else "sqlite")
 
 
 @app.get("/api/search-critic")
@@ -559,7 +559,7 @@ def add_review():
         db.commit()
     finally:
         db.close()
-    return jsonify(ok=True, id=new_id, items=list_reviews(include_covers=True))
+    return jsonify(ok=True, id=new_id, items=list_reviews(include_covers=False))
 
 
 @app.put("/api/reviews/<int:rid>")
@@ -601,7 +601,7 @@ def update_review(rid):
         db.commit()
     finally:
         db.close()
-    return jsonify(ok=True, items=list_reviews(include_covers=True))
+    return jsonify(ok=True, items=list_reviews(include_covers=False))
 
 
 @app.delete("/api/reviews/<int:rid>")
@@ -615,7 +615,7 @@ def delete_review(rid):
         db.commit()
     finally:
         db.close()
-    return jsonify(ok=True, items=list_reviews(include_covers=True))
+    return jsonify(ok=True, items=list_reviews(include_covers=False))
 
 
 @app.get("/")

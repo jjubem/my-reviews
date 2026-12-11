@@ -347,6 +347,27 @@ let tagsExpanded = false;
 let editingOrderTag = null;
 let formRating = 4.0;
 
+// 사용자가 입력한 제목·코멘트·태그를 innerHTML에 넣기 전에 HTML 특수문자를 막아줌
+function esc(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// onclick="... '값' ..." 처럼 JS 문자열 안에 들어가는 값용 (속성 구분자도 안전하게)
+function jsArg(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'");
+}
+
 function getOrderedBannerGroup(tag) {
   const raw = items.filter(x => (x.tags || "").split(",").map(s => s.trim()).includes(tag));
   try {
@@ -488,16 +509,16 @@ window.openDetailModal = function(id) {
     <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:10px">
       ${coverImgTag(x, "cover-thumb")}
       <div style="min-width:0;flex:1">
-        <div class="sub" style="margin-bottom:3px">${x.category} · ${x.created_at || ""}</div>
-        <strong style="font-size:16px;display:block;margin-bottom:6px">${x.title}</strong>
+        <div class="sub" style="margin-bottom:3px">${esc(x.category)} · ${esc(x.created_at || "")}</div>
+        <strong style="font-size:16px;display:block;margin-bottom:6px">${esc(x.title)}</strong>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           ${renderStarsReadonly(x.rating, 18)}
           ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:24px;height:24px;font-size:13px">${x.metascore}</span>` : ""}
         </div>
       </div>
     </div>
-    ${x.comment ? `<div style="font-size:13px;line-height:1.5;margin-bottom:10px;padding:9px 10px;border-radius:10px;background:var(--surface-2)">${x.comment}</div>` : ""}
-    ${x.tags ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<span class="cat-pill">#${t}</span>`).join("")}</div>` : ""}
+    ${x.comment ? `<div style="font-size:13px;line-height:1.5;margin-bottom:10px;padding:9px 10px;border-radius:10px;background:var(--surface-2)">${esc(x.comment)}</div>` : ""}
+    ${x.tags ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<span class="cat-pill">#${esc(t)}</span>`).join("")}</div>` : ""}
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn-sec" onclick="closeDetailModal()">닫기</button>
       ${isAdmin() ? `<button class="btn" onclick="closeDetailModal();editReview(${x.id})">✏️ 편집</button>` : ""}
@@ -548,12 +569,52 @@ window.downloadBannerPNG = async function(tag) {
     }
   }
 
-  const a = document.createElement("a");
-  a.href = canvas.toDataURL("image/png");
-  a.download = `series-${tag}.png`;
-  a.click();
-  toast("배너 PNG 저장 완료!");
+  const dataUrl = canvas.toDataURL("image/png");
+  const fileName = `series-${tag}.png`;
+
+  // 1) 안드로이드/WebView(APK)에서는 공유 시트로 저장·공유
+  try {
+    if (navigator.canShare && typeof File !== "undefined") {
+      const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+      if (blob) {
+        const file = new File([blob], fileName, { type: "image/png" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: `#${tag} 시리즈 배너` });
+          toast("배너 PNG를 공유·저장했어!");
+          return;
+        }
+      }
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") return; // 사용자가 공유 취소
+  }
+
+  // 2) 데스크톱 브라우저는 <a download>
+  try {
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (e) {}
+
+  // 3) 자동 저장이 막히는 환경을 위해 생성된 이미지를 모달로도 보여줌
+  showBannerImageModal(dataUrl, tag);
+  toast("배너 PNG 만들었어!");
 };
+
+function showBannerImageModal(dataUrl, tag) {
+  document.getElementById("detailModalBody").innerHTML = `
+    <div class="sub" style="margin-bottom:8px">#${esc(tag)} 시리즈 배너</div>
+    <img src="${dataUrl}" alt="시리즈 배너" style="width:100%;border-radius:10px;display:block">
+    <div class="sub" style="margin-top:8px;line-height:1.5">앱에서 자동 저장이 안 되면 이미지를 길게 눌러 저장해 줘.</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px">
+      <button class="btn-sec" onclick="closeDetailModal()">닫기</button>
+    </div>
+  `;
+  document.getElementById("detailModal").classList.add("open");
+}
 
 function toast(msg) {
   const t = document.getElementById("toast");
@@ -567,8 +628,8 @@ function bestCover(x) {
 function coverImgTag(x, cls) {
   const src = bestCover(x);
   if (!src) return "";
-  const fb = (x.cover_data && x.cover_url && x.cover_url.startsWith("http")) ? ` onerror="this.onerror=null;this.src='${x.cover_data}'"` : "";
-  return `<img class="${cls}" src="${src}"${fb} alt="">`;
+  const fb = (x.cover_data && x.cover_url && x.cover_url.startsWith("http")) ? ` onerror="this.onerror=null;this.src='${esc(x.cover_data)}'"` : "";
+  return `<img class="${cls}" src="${esc(src)}"${fb} alt="">`;
 }
 
 function resetForm() {
@@ -605,7 +666,7 @@ function renderTagSuggestions() {
   const box = document.getElementById("tagSuggestions");
   const all = getAllTags();
   if (!all.length) { box.innerHTML = ""; return; }
-  box.innerHTML = all.map(t => `<button type="button" class="chip" onclick="appendTag('${t.replace(/'/g,"\\'")}')">+ #${t}</button>`).join("");
+  box.innerHTML = all.map(t => `<button type="button" class="chip" onclick="appendTag('${jsArg(t)}')">+ #${esc(t)}</button>`).join("");
 }
 
 window.appendTag = function(t) {
@@ -878,7 +939,7 @@ function render() {
     tagBox.innerHTML = "";
   } else {
     tagBox.innerHTML = ["전체", ...allTags].map(t =>
-      `<button class="chip ${filterTag===t?'active':''}" onclick="filterTag='${t.replace(/'/g,"\\'")}';render()">${t==='전체'?'🏷️ 전체 태그':'#'+t}</button>`
+      `<button class="chip ${filterTag===t?'active':''}" onclick="filterTag='${jsArg(t)}';render()">${t==='전체'?'🏷️ 전체 태그':'#'+esc(t)}</button>`
     ).join("");
     const btns = [...tagBox.children];
     const rowTops = [];
@@ -934,11 +995,11 @@ function render() {
       const style = isRT ? 'style="background:rgba(250,50,10,0.14);border-color:rgba(250,50,10,0.35);color:#ff6b4a"' : "";
       const pctText = (x.steam_pct !== null && x.steam_pct !== undefined) ? ` ${x.steam_pct}%` : "";
       const txt = isRT ? x.steam_label : (x.steam_pct !== null && x.steam_pct !== undefined ? `👍 ${x.steam_label}${pctText}` : `👍 ${x.steam_label}`);
-      return `<a class="steam-pill" ${style} href="${x.steam_url || '#'}">${txt}</a>`;
+      return `<a class="steam-pill" ${style} href="${esc(x.steam_url || '#')}">${esc(txt)}</a>`;
     })() : "";
 
     const mcBadge = (x.metascore !== null && x.metascore !== undefined)
-      ? `<a class="mc-mini ${metaCls(x.metascore)}" href="${x.critic_url || '#'}" title="Metascore ${x.metascore}">${x.metascore}</a>`
+      ? `<a class="mc-mini ${metaCls(x.metascore)}" href="${esc(x.critic_url || '#')}" title="Metascore ${x.metascore}">${x.metascore}</a>`
       : "";
 
     return `
@@ -948,8 +1009,8 @@ function render() {
         <div class="rev-head">
           <div style="min-width:0">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px">
-              <span class="cat-pill" style="margin-right:0">${x.category}</span>
-              <strong style="font-size:15px;line-height:1.25">${x.title}</strong>
+              <span class="cat-pill" style="margin-right:0">${esc(x.category)}</span>
+              <strong style="font-size:15px;line-height:1.25">${esc(x.title)}</strong>
             </div>
           </div>
           <div class="rev-badges">
@@ -960,10 +1021,10 @@ function render() {
         </div>
         <div class="rev-meta-row">
           ${renderStarsReadonly(x.rating, 18)}
-          <span class="sub" style="margin-left:auto">${x.created_at || ""}</span>
+          <span class="sub" style="margin-left:auto">${esc(x.created_at || "")}</span>
         </div>
-        ${x.comment ? `<div style="font-size:12.5px;line-height:1.45;opacity:0.9;white-space:pre-wrap">${x.comment}</div>` : ""}
-        ${x.tags ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<button type="button" class="cat-pill" style="margin-right:0;padding:1px 6px;font-size:10.5px;cursor:pointer;border:1px solid rgba(103,232,249,0.25);background:rgba(103,232,249,0.08);color:#67e8f9" onclick="filterTag='${t.replace(/'/g,"\\'")}';render()">#${t}</button>`).join("")}</div>` : ""}
+        ${x.comment ? `<div style="font-size:12.5px;line-height:1.45;opacity:0.9;white-space:pre-wrap">${esc(x.comment)}</div>` : ""}
+        ${x.tags ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<button type="button" class="cat-pill" style="margin-right:0;padding:1px 6px;font-size:10.5px;cursor:pointer;border:1px solid rgba(103,232,249,0.25);background:rgba(103,232,249,0.08);color:#67e8f9" onclick="filterTag='${jsArg(t)}';render()">#${esc(t)}</button>`).join("")}</div>` : ""}
       </div>
     </div>`;
   }).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${isAdmin() ? '아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!' : '아직 등록된 리뷰가 없어. (보기는 누구나, 작성은 관리자만 — 오른쪽 위 🔒 관리자)'}</div>`;
@@ -983,7 +1044,7 @@ function renderBannerView() {
   const chips = `
     <div class="chips">
       <button class="chip ${bannerTag === '전체' ? 'active' : ''}" onclick="bannerTag='전체';render()">전체 시리즈 (${allTags.length})</button>
-      ${allTags.map(t => `<button class="chip ${bannerTag === t ? 'active' : ''}" onclick="bannerTag='${t.replace(/'/g,"\\'")}';render()">#${t}</button>`).join("")}
+      ${allTags.map(t => `<button class="chip ${bannerTag === t ? 'active' : ''}" onclick="bannerTag='${jsArg(t)}';render()">#${esc(t)}</button>`).join("")}
     </div>
   `;
   const targetTags = bannerTag === "전체" ? allTags : allTags.filter(t => t === bannerTag);
@@ -995,13 +1056,13 @@ function renderBannerView() {
       const imgTag = coverImgTag(x, "");
       const moveCtrls = isOrd ? `
         <div class="banner-order-bar" onclick="event.stopPropagation()">
-          ${idx > 0 ? `<button class="banner-move-btn" onclick="moveBannerItem('${tag.replace(/'/g,"\\'")}', ${x.id}, -1)">◀</button>` : ""}
-          ${idx < group.length - 1 ? `<button class="banner-move-btn" onclick="moveBannerItem('${tag.replace(/'/g,"\\'")}', ${x.id}, 1)">▶</button>` : ""}
+          ${idx > 0 ? `<button class="banner-move-btn" onclick="moveBannerItem('${jsArg(tag)}', ${x.id}, -1)">◀</button>` : ""}
+          ${idx < group.length - 1 ? `<button class="banner-move-btn" onclick="moveBannerItem('${jsArg(tag)}', ${x.id}, 1)">▶</button>` : ""}
         </div>
       ` : "";
       return `
         <div class="banner-slice" onclick="${isOrd ? '' : `openDetailModal(${x.id})`}">
-          ${imgTag || `<div class="banner-slice-empty">${x.title}</div>`}
+          ${imgTag || `<div class="banner-slice-empty">${esc(x.title)}</div>`}
           ${moveCtrls}
         </div>
       `;
@@ -1010,12 +1071,12 @@ function renderBannerView() {
       <div class="banner-card">
         <div class="banner-head">
           <div>
-            <strong style="font-size:15px">#${tag}</strong>
+            <strong style="font-size:15px">#${esc(tag)}</strong>
             <span class="sub" style="margin-left:6px">${group.length}작품 · 평균 ★ ${avg}</span>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="btn-sec" onclick="editingOrderTag=(editingOrderTag==='${tag.replace(/'/g,"\\'")}'?null:'${tag.replace(/'/g,"\\'")}');render()">${isOrd ? "✅ 완료" : "↕️ 순서"}</button>
-            <button class="btn-sec" onclick="downloadBannerPNG('${tag.replace(/'/g,"\\'")}')">🖼️ 저장</button>
+            <button class="btn-sec" onclick="editingOrderTag=(editingOrderTag==='${jsArg(tag)}'?null:'${jsArg(tag)}');render()">${isOrd ? "✅ 완료" : "↕️ 순서"}</button>
+            <button class="btn-sec" onclick="downloadBannerPNG('${jsArg(tag)}')">🖼️ 저장</button>
           </div>
         </div>
         <div class="banner-strip">${slices}</div>
