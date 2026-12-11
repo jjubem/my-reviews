@@ -296,6 +296,7 @@
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn" style="flex:1" id="btnSaveReview" onclick="saveReview()">💾 저장하기</button>
+      <button class="btn-sec" id="btnShareInEdit" style="display:none" onclick="shareReviewCard(editingId)">🃏 공유카드</button>
       <button class="btn-sec" id="btnDeleteInEdit" style="display:none;color:#f87171;border-color:rgba(248,113,113,0.4)" onclick="askDelete(editingId)">🗑️ 삭제</button>
     </div>
   </div>
@@ -650,7 +651,6 @@ window.openDetailModal = function(id) {
     ${x.comment ? `<div style="font-size:13px;line-height:1.5;margin-bottom:10px;padding:9px 10px;border-radius:10px;background:var(--surface-2)">${esc(x.comment)}</div>` : ""}
     ${x.tags ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">${x.tags.split(",").map(t => t.trim()).filter(Boolean).map(t => `<span class="cat-pill">#${esc(t)}</span>`).join("")}</div>` : ""}
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-      <button class="btn-sec" onclick="shareReviewCard(${x.id})">🃏 공유카드</button>
       <button class="btn-sec" onclick="closeDetailModal()">닫기</button>
       ${isAdmin() ? `<button class="btn" onclick="closeDetailModal();editReview(${x.id})">✏️ 편집</button>` : ""}
     </div>
@@ -1232,6 +1232,8 @@ function resetForm() {
   document.getElementById("formTitle").textContent = "📝 새 리뷰 기록";
   document.getElementById("btnSaveReview").textContent = "💾 저장하기";
   document.getElementById("btnDeleteInEdit").style.display = "none";
+  var shareBtn = document.getElementById("btnShareInEdit");
+  if (shareBtn) shareBtn.style.display = "none";
 }
 
 function toggleForm(force) {
@@ -1286,6 +1288,8 @@ window.editReview = function(id) {
   document.getElementById("formTitle").textContent = "✏️ 리뷰 편집";
   document.getElementById("btnSaveReview").textContent = "💾 수정 저장";
   document.getElementById("btnDeleteInEdit").style.display = "inline-block";
+  var shareBtn = document.getElementById("btnShareInEdit");
+  if (shareBtn) shareBtn.style.display = "inline-block";
   document.getElementById("formCard").style.display = "block";
   renderStarPicker();
   renderTagSuggestions();
@@ -1639,7 +1643,6 @@ function render() {
           <div class="rev-badges">
             ${extBadge}
             ${mcBadge}
-            <button class="icon-edit-btn" title="1장 공유 카드 만들기" onclick="shareReviewCard(${x.id})">🃏</button>
             ${isAdmin() ? `<button class="icon-edit-btn" onclick="editReview(${x.id})">✏️</button>` : ""}
           </div>
         </div>
