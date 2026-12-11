@@ -767,48 +767,48 @@ async function buildReviewCard(x) {
   ctx.fillText("내 리뷰 보관소", M + 68, 78);
 
   // 4) 포스터 (정면, 선명하게)
-  const PW = 352, PH = 500, PX = M, PY = 148;
+  const PW = 420, PH = 600, PX = M, PY = 148;
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.55)";
   ctx.shadowBlur = 36; ctx.shadowOffsetY = 14;
   ctx.fillStyle = "#141a23";
-  cardRoundRect(ctx, PX, PY, PW, PH, 20); ctx.fill();
+  cardRoundRect(ctx, PX, PY, PW, PH, 22); ctx.fill();
   ctx.restore();
 
   if (poster) {
     ctx.save();
-    cardRoundRect(ctx, PX, PY, PW, PH, 20); ctx.clip();
+    cardRoundRect(ctx, PX, PY, PW, PH, 22); ctx.clip();
     const s = Math.max(PW / poster.width, PH / poster.height);
     const dw = poster.width * s, dh = poster.height * s;
     ctx.drawImage(poster, PX + (PW - dw) / 2, PY + (PH - dh) / 2, dw, dh);
-    const fade = ctx.createLinearGradient(0, PY + PH * 0.62, 0, PY + PH);
+    const fade = ctx.createLinearGradient(0, PY + PH * 0.66, 0, PY + PH);
     fade.addColorStop(0, "rgba(0,0,0,0)");
     fade.addColorStop(1, "rgba(0,0,0,0.6)");
     ctx.fillStyle = fade;
-    ctx.fillRect(PX, PY + PH * 0.62, PW, PH * 0.38);
+    ctx.fillRect(PX, PY + PH * 0.66, PW, PH * 0.34);
     ctx.restore();
   } else {
     ctx.save();
-    cardRoundRect(ctx, PX, PY, PW, PH, 20); ctx.clip();
+    cardRoundRect(ctx, PX, PY, PW, PH, 22); ctx.clip();
     const bgp = ctx.createLinearGradient(PX, PY, PX + PW, PY + PH);
     bgp.addColorStop(0, "#243044"); bgp.addColorStop(1, "#0f141c");
     ctx.fillStyle = bgp; ctx.fillRect(PX, PY, PW, PH);
-    ctx.font = "800 34px " + CARD_FONT;
+    ctx.font = "800 38px " + CARD_FONT;
     ctx.fillStyle = "rgba(243,245,248,0.82)";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    const noLines = wrapCardText(ctx, x.title, PW - 56, 4);
-    const startY = PY + PH / 2 - (noLines.length - 1) * 24;
-    for (let i = 0; i < noLines.length; i++) ctx.fillText(noLines[i], PX + PW / 2, startY + i * 48);
+    const noLines = wrapCardText(ctx, x.title, PW - 64, 4);
+    const startY = PY + PH / 2 - (noLines.length - 1) * 27;
+    for (let i = 0; i < noLines.length; i++) ctx.fillText(noLines[i], PX + PW / 2, startY + i * 54);
     ctx.textAlign = "left";
     ctx.restore();
   }
   ctx.save();
-  cardRoundRect(ctx, PX + 0.75, PY + 0.75, PW - 1.5, PH - 1.5, 19);
+  cardRoundRect(ctx, PX + 0.75, PY + 0.75, PW - 1.5, PH - 1.5, 21);
   ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.restore();
 
   // 5) 오른쪽 열: 카테고리 + 발매일
-  const RX = M + PW + 40;
+  const RX = M + PW + 44;
   const RW = W - M - RX;
   const catTxt = cardCleanText(x.category) || "게임";
   ctx.font = "800 27px " + CARD_FONT;
@@ -828,26 +828,31 @@ async function buildReviewCard(x) {
   }
 
   // 6) 제목
-  ctx.font = "800 54px " + CARD_FONT;
+  ctx.font = "800 56px " + CARD_FONT;
   const titleLines = wrapCardText(ctx, x.title, RW, 3);
-  let ty = 214;
+  let ty = 224;
   ctx.fillStyle = "#f6f7fa";
   ctx.textBaseline = "top";
-  for (let i = 0; i < titleLines.length; i++) { ctx.fillText(titleLines[i], RX, ty); ty += 66; }
+  for (let i = 0; i < titleLines.length; i++) { ctx.fillText(titleLines[i], RX, ty); ty += 68; }
 
   // 7) 내 별점
-  const starSize = 46;
-  const starY = ty + 16;
+  const starSize = 44;
+  const starY = ty + 18;
   const starsW = drawCardStars(ctx, RX, starY, starSize, x.rating);
-  ctx.font = "800 38px " + CARD_FONT;
+  ctx.font = "800 46px " + CARD_FONT;
   ctx.fillStyle = "#fbbf24";
   ctx.textBaseline = "middle";
-  ctx.fillText(Number(x.rating || 0).toFixed(1) + " / 5.0", RX + starsW + 20, starY + starSize / 2);
+  const ratingTxt = Number(x.rating || 0).toFixed(1);
+  ctx.fillText(ratingTxt, RX + starsW + 18, starY + starSize / 2 + 1);
+  const ratingW = ctx.measureText(ratingTxt).width;
+  ctx.font = "700 26px " + CARD_FONT;
+  ctx.fillStyle = "rgba(251,191,36,0.6)";
+  ctx.fillText("/ 5.0", RX + starsW + 18 + ratingW + 8, starY + starSize / 2 + 1);
 
   // 8) 평론 점수 줄 (메타크리틱 / 스팀 / 로튼토마토)
   const chipH = 56, chipGap = 12, chipR = 13;
   let rowX = RX;
-  let rowY = starY + starSize + 44;
+  let rowY = starY + starSize + 42;
   const rowEnd = W - M;
   const chips = [];
   const mcRaw = x.metascore;
@@ -881,7 +886,11 @@ async function buildReviewCard(x) {
     }
     ctx.font = font;
     let w = ctx.measureText(label).width + 34;
-    if (w > RW) { label = label.slice(0, 18) + "…"; w = Math.min(ctx.measureText(label).width + 34, RW); }
+    if (w > RW) {
+      while (label.length > 3 && ctx.measureText(label + "…").width + 34 > RW) label = label.slice(0, -1);
+      label = label + "…";
+      w = Math.min(ctx.measureText(label).width + 34, RW);
+    }
     if (rowX + w > rowEnd && rowX > RX) { rowX = RX; rowY += chipH + 12; }
     ctx.fillStyle = bg;
     cardRoundRect(ctx, rowX, rowY, w, chipH, chipR); ctx.fill();
@@ -891,55 +900,75 @@ async function buildReviewCard(x) {
     ctx.fillText(label, rowX + 17, rowY + chipH / 2 + 1);
     rowX += w + chipGap;
   }
+  const chipsBottom = chips.length ? rowY + chipH : starY + starSize;
 
-  // 9) 한줄평 패널
-  const panelTop = Math.max(PY + PH + 44, rowY + chipH + 52);
+  // 9) 태그 줄은 바닥(워터마크) 위에 고정
   const panelW = W - M * 2;
-  let panelBottom = panelTop;
+  const footerTop = H - 132;
+  const tagList = String(x.tags || "").split(",").map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
+  ctx.font = "700 26px " + CARD_FONT;
+  const tagRows = [];
+  let tagRow = [], tagRowW = 0;
+  for (let i = 0; i < tagList.length; i++) {
+    let label = "#" + tagList[i];
+    while (label.length > 3 && ctx.measureText(label).width + 30 > 420) label = label.slice(0, -1);
+    const w = Math.min(ctx.measureText(label).width + 30, 420);
+    if (tagRow.length && tagRowW + 10 + w > panelW) { tagRows.push(tagRow); tagRow = []; tagRowW = 0; }
+    tagRow.push({ label: label, w: w });
+    tagRowW += (tagRow.length > 1 ? 10 : 0) + w;
+  }
+  if (tagRow.length) tagRows.push(tagRow);
+  const tagRowH = 46, tagRowGap = 10;
+  const tagBlockH = tagRows.length ? tagRows.length * tagRowH + (tagRows.length - 1) * tagRowGap : 0;
+  const tagTop = footerTop - 34 - tagBlockH;
+
+  // 10) 한줄평 패널 (위아래 남는 공간을 반씩 나눠 중앙에 놓음)
+  const regionTop = Math.max(PY + PH + 46, chipsBottom + 44);
+  const regionBottom = (tagRows.length ? tagTop : footerTop) - 30;
   const commentTxt = cardCleanText(x.comment);
   if (commentTxt) {
     const lineH = 50;
-    ctx.font = "600 33px " + CARD_FONT;
-    const cLines = wrapCardText(ctx, commentTxt, panelW - 72, 6);
+    const avail = Math.max(0, regionBottom - regionTop);
+    const maxLines = Math.min(6, Math.max(1, Math.floor((avail - 56) / lineH)));
+    ctx.font = "600 34px " + CARD_FONT;
+    const cLines = wrapCardText(ctx, commentTxt, panelW - 72, maxLines);
     const panelH = 56 + cLines.length * lineH;
+    const panelTop = regionTop + Math.max(0, (avail - panelH) / 2);
     ctx.fillStyle = "rgba(255,255,255,0.055)";
     cardRoundRect(ctx, M, panelTop, panelW, panelH, 22); ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.fillStyle = "rgba(251,191,36,0.85)";
     cardRoundRect(ctx, M + 30, panelTop + 20, 5, panelH - 40, 2.5); ctx.fill();
-    ctx.font = "600 33px " + CARD_FONT;
+    ctx.font = "600 34px " + CARD_FONT;
     ctx.fillStyle = "rgba(236,240,246,0.94)";
     ctx.textBaseline = "top";
     let cy = panelTop + 28;
     for (let i = 0; i < cLines.length; i++) { ctx.fillText(cLines[i], M + 54, cy); cy += lineH; }
-    panelBottom = panelTop + panelH;
   }
 
-  // 10) 태그
-  const tagList = String(x.tags || "").split(",").map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
-  if (tagList.length) {
-    let tx = M;
-    let tagY = panelBottom + 40;
+  // 11) 태그 그리기
+  if (tagRows.length) {
     ctx.font = "700 26px " + CARD_FONT;
-    ctx.textBaseline = "middle";
-    for (let i = 0; i < tagList.length; i++) {
-      const label = "#" + tagList[i];
-      let w = ctx.measureText(label).width + 30;
-      if (w > 420) { w = 420; }
-      if (tx + w > W - M && tx > M) { tx = M; tagY += 50; }
-      if (tagY > H - 200) break;
-      ctx.fillStyle = "rgba(103,232,249,0.10)";
-      cardRoundRect(ctx, tx, tagY, w, 46, 23); ctx.fill();
-      ctx.strokeStyle = "rgba(103,232,249,0.28)"; ctx.lineWidth = 1.4; ctx.stroke();
-      ctx.fillStyle = "#7fe3f6";
-      ctx.fillText(label, tx + 15, tagY + 24);
-      tx += w + 10;
+    let yy = tagTop;
+    for (let r = 0; r < tagRows.length; r++) {
+      let xx = M;
+      for (let i = 0; i < tagRows[r].length; i++) {
+        const item = tagRows[r][i];
+        ctx.fillStyle = "rgba(103,232,249,0.10)";
+        cardRoundRect(ctx, xx, yy, item.w, tagRowH, 23); ctx.fill();
+        ctx.strokeStyle = "rgba(103,232,249,0.28)"; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = "#7fe3f6";
+        ctx.textBaseline = "middle";
+        ctx.fillText(item.label, xx + 15, yy + tagRowH / 2 + 1);
+        xx += item.w + 10;
+      }
+      yy += tagRowH + tagRowGap;
     }
   }
 
-  // 11) 워터마크 · 기록일
+  // 12) 워터마크 · 기록일
   ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(M, H - 132); ctx.lineTo(W - M, H - 132); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(M, footerTop); ctx.lineTo(W - M, footerTop); ctx.stroke();
   ctx.font = "800 26px " + CARD_FONT;
   ctx.fillStyle = "rgba(243,245,248,0.5)";
   ctx.textBaseline = "middle";
