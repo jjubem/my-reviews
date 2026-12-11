@@ -827,13 +827,22 @@ async function buildReviewCard(x) {
     ctx.fillText(relTxt, RX + catW + 16, 169);
   }
 
-  // 6) 제목
-  ctx.font = "800 56px " + CARD_FONT;
+  // 6) 제목 (한 줄에 들어가면 크게, 아니면 2~3줄로)
+  const titleOne = cardCleanText(x.title);
+  let tfs = 56;
+  let oneLine = false;
+  for (let f = 56; f >= 42; f -= 2) {
+    ctx.font = "800 " + f + "px " + CARD_FONT;
+    if (ctx.measureText(titleOne).width <= RW) { tfs = f; oneLine = true; break; }
+  }
+  if (!oneLine) tfs = 52;
+  const titleLH = Math.round(tfs * 1.2);
+  ctx.font = "800 " + tfs + "px " + CARD_FONT;
   const titleLines = wrapCardText(ctx, x.title, RW, 3);
   let ty = 224;
   ctx.fillStyle = "#f6f7fa";
   ctx.textBaseline = "top";
-  for (let i = 0; i < titleLines.length; i++) { ctx.fillText(titleLines[i], RX, ty); ty += 68; }
+  for (let i = 0; i < titleLines.length; i++) { ctx.fillText(titleLines[i], RX, ty); ty += titleLH; }
 
   // 7) 내 별점
   const starSize = 44;
@@ -927,22 +936,22 @@ async function buildReviewCard(x) {
   const regionBottom = (tagRows.length ? tagTop : footerTop) - 30;
   const commentTxt = cardCleanText(x.comment);
   if (commentTxt) {
-    const lineH = 50;
+    const lineH = 52;
     const avail = Math.max(0, regionBottom - regionTop);
-    const maxLines = Math.min(6, Math.max(1, Math.floor((avail - 56) / lineH)));
-    ctx.font = "600 34px " + CARD_FONT;
+    const maxLines = Math.min(6, Math.max(1, Math.floor((avail - 64) / lineH)));
+    ctx.font = "600 36px " + CARD_FONT;
     const cLines = wrapCardText(ctx, commentTxt, panelW - 72, maxLines);
-    const panelH = 56 + cLines.length * lineH;
+    const panelH = Math.max(64 + cLines.length * lineH, 216);
     const panelTop = regionTop + Math.max(0, (avail - panelH) / 2);
     ctx.fillStyle = "rgba(255,255,255,0.055)";
     cardRoundRect(ctx, M, panelTop, panelW, panelH, 22); ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.fillStyle = "rgba(251,191,36,0.85)";
-    cardRoundRect(ctx, M + 30, panelTop + 20, 5, panelH - 40, 2.5); ctx.fill();
-    ctx.font = "600 34px " + CARD_FONT;
+    cardRoundRect(ctx, M + 30, panelTop + 24, 5, panelH - 48, 2.5); ctx.fill();
+    ctx.font = "600 36px " + CARD_FONT;
     ctx.fillStyle = "rgba(236,240,246,0.94)";
     ctx.textBaseline = "top";
-    let cy = panelTop + 28;
+    let cy = panelTop + (panelH - cLines.length * lineH) / 2 + 4;
     for (let i = 0; i < cLines.length; i++) { ctx.fillText(cLines[i], M + 54, cy); cy += lineH; }
   }
 
