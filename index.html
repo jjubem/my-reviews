@@ -766,8 +766,35 @@ async function buildReviewCard(x) {
   ctx.textAlign = "left"; ctx.textBaseline = "middle";
   ctx.fillText("내 리뷰 보관소", M + 68, 78);
 
-  // 4) 포스터 (정면, 선명하게)
+  // 4) 태그 줄은 바닥(워터마크) 위에 고정 — 먼저 자리를 계산
+  const panelW = W - M * 2;
+  const footerTop = H - 132;
+  const tagList = String(x.tags || "").split(",").map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
+  ctx.font = "700 26px " + CARD_FONT;
+  const tagRows = [];
+  let tagRow = [], tagRowW = 0;
+  for (let i = 0; i < tagList.length; i++) {
+    let label = "#" + tagList[i];
+    while (label.length > 3 && ctx.measureText(label).width + 30 > 420) label = label.slice(0, -1);
+    const w = Math.min(ctx.measureText(label).width + 30, 420);
+    if (tagRow.length && tagRowW + 10 + w > panelW) { tagRows.push(tagRow); tagRow = []; tagRowW = 0; }
+    tagRow.push({ label: label, w: w });
+    tagRowW += (tagRow.length > 1 ? 10 : 0) + w;
+  }
+  if (tagRow.length) tagRows.push(tagRow);
+  const tagRowH = 46, tagRowGap = 10;
+  const tagBlockH = tagRows.length ? tagRows.length * tagRowH + (tagRows.length - 1) * tagRowGap : 0;
+  const tagTop = footerTop - 34 - tagBlockH;
+
+  // 5) 포스터 + 정보 블록 (한줄평이 없으면 세로 가운데로 내려서 균형 맞춤)
   const PW = 420, PH = 600, PX = M, PY = 148;
+  const hasComment = !!cardCleanText(x.comment);
+  const blockLimit = (tagRows.length ? tagTop : footerTop) - 30;
+  const blockOff = hasComment ? 0 : Math.max(0, (blockLimit - (PY + PH)) / 2);
+  ctx.save();
+  ctx.translate(0, blockOff);
+
+  // 포스터 (정면, 선명하게)
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.55)";
   ctx.shadowBlur = 36; ctx.shadowOffsetY = 14;
@@ -909,29 +936,10 @@ async function buildReviewCard(x) {
     ctx.fillText(label, rowX + 17, rowY + chipH / 2 + 1);
     rowX += w + chipGap;
   }
-  const chipsBottom = chips.length ? rowY + chipH : starY + starSize;
+  const chipsBottom = (chips.length ? rowY + chipH : starY + starSize) + blockOff;
+  ctx.restore();
 
-  // 9) 태그 줄은 바닥(워터마크) 위에 고정
-  const panelW = W - M * 2;
-  const footerTop = H - 132;
-  const tagList = String(x.tags || "").split(",").map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
-  ctx.font = "700 26px " + CARD_FONT;
-  const tagRows = [];
-  let tagRow = [], tagRowW = 0;
-  for (let i = 0; i < tagList.length; i++) {
-    let label = "#" + tagList[i];
-    while (label.length > 3 && ctx.measureText(label).width + 30 > 420) label = label.slice(0, -1);
-    const w = Math.min(ctx.measureText(label).width + 30, 420);
-    if (tagRow.length && tagRowW + 10 + w > panelW) { tagRows.push(tagRow); tagRow = []; tagRowW = 0; }
-    tagRow.push({ label: label, w: w });
-    tagRowW += (tagRow.length > 1 ? 10 : 0) + w;
-  }
-  if (tagRow.length) tagRows.push(tagRow);
-  const tagRowH = 46, tagRowGap = 10;
-  const tagBlockH = tagRows.length ? tagRows.length * tagRowH + (tagRows.length - 1) * tagRowGap : 0;
-  const tagTop = footerTop - 34 - tagBlockH;
-
-  // 10) 한줄평 패널 (위아래 남는 공간을 반씩 나눠 중앙에 놓음)
+  // 9) 한줄평 패널 (위아래 남는 공간을 반씩 나눠 중앙에 놓음)
   const regionTop = Math.max(PY + PH + 46, chipsBottom + 44);
   const regionBottom = (tagRows.length ? tagTop : footerTop) - 30;
   const commentTxt = cardCleanText(x.comment);
