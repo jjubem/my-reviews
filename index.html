@@ -523,9 +523,9 @@ window.copyBackupText = async function() {
       ok = false;
     }
     ta.setAttribute("readonly", "readonly");
-    ta.blur();
+    if (ok) ta.blur();   // 실패하면 선택을 남겨서 길게 눌러 복사할 수 있게 둔다
   }
-  toast(ok ? "📋 클립보드에 복사했어!" : "복사가 막혔어 — 텍스트를 길게 눌러 직접 복사해 줘");
+  toast(ok ? "📋 클립보드에 복사했어!" : "클립보드가 막혔어 — 선택된 텍스트를 길게 눌러 복사해 줘");
 };
 
 window.shareBackupText = async function() {
