@@ -1866,6 +1866,7 @@ window.saveGeminiKey = function () {
   }
   geminiKeyOpen = false;
   geminiKeyDraft = "";
+  if (recState.status === "error") recState = { status: "idle", items: [], message: "", at: "", scopeLabel: "" };
   renderBannerView();
   toast("🔑 Gemini 키 저장 완료!");
 };
@@ -1874,6 +1875,7 @@ window.clearGeminiKey = function () {
   try { localStorage.removeItem(GEMINI_KEY_LS); } catch (e) {}
   geminiKeyDraft = "";
   geminiKeyOpen = false;
+  if (recState.status === "error") recState = { status: "idle", items: [], message: "", at: "", scopeLabel: "" };
   renderBannerView();
   toast("🔑 저장된 키를 지웠어");
 };
@@ -2054,6 +2056,10 @@ window.requestRecommendations = async function () {
       scopeLabel: ""
     };
     renderBannerView();
+    setTimeout(function () {
+      const el = document.getElementById("geminiKeyInput");
+      if (el) el.focus();
+    }, 80);
     toast("🔑 Gemini 키를 먼저 넣어 줘!");
     return;
   }
