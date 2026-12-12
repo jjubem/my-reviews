@@ -171,6 +171,39 @@ def get_db():
     return db
 
 
+def to_float(v, default=None):
+    """문자열·None이 섞여 들어와도 500 대신 None(또는 기본값)을 돌려준다."""
+    if v is None or (isinstance(v, str) and v.strip() in ("", "null", "None")):
+        return default
+    try:
+        f = float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    if f != f or f in (float("inf"), float("-inf")):
+        return None
+    return f
+
+
+def to_int(v, default=None):
+    f = to_float(v, None)
+    if f is None:
+        return default
+    return int(round(f))
+
+
+def to_rating(v, default=4.0):
+    f = to_float(v, None)
+    if f is None:
+        return default
+    return min(5.0, max(0.0, f))
+
+
+def to_date(v):
+    """YYYY-MM-DD 형식만 통과시킨다(백업 복원용). 아니면 빈 문자열."""
+    t = str(v or "").strip()[:10]
+    return t if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t) else ""
+
+
 def _given_pin():
     pin = request.headers.get("X-Admin-Pin")
     if pin:
@@ -626,37 +659,46 @@ def add_review():
     if not title:
         return jsonify(ok=False, error="제목을 입력해 주세요."), 400
     category = (d.get("category") or "게임").strip()
-    rating = float(d.get("rating") or 4.0)
-    ms = d.get("metascore")
-    metascore = int(ms) if ms not in (None, "", "null") else None
+    # 별점·점수는 어떤 값이 들어와도 500이 아니라 400/기본값으로 끝나게 한다.
+    rating = to_rating(d.get("rating"), 4.0)
+    metascore = to_int(d.get("metascore"), None)
     critic_source = (d.get("critic_source") or ("Metacritic" if metascore is not None else "")).strip()
     critic_url = (d.get("critic_url") or "").strip()
     steam_label = (d.get("steam_label") or "").strip()
-    sp = d.get("steam_pct")
-    steam_pct = int(sp) if sp not in (None, "", "null") else None
+    steam_pct = to_int(d.get("steam_pct"), None)
     steam_url = (d.get("steam_url") or "").strip()
     cover_url = (d.get("cover_url") or "").strip()
     raw_tags = d.get("tags") or ""
     tags = ", ".join(dict.fromkeys(t.strip().lstrip("#") for t in raw_tags.split(",") if t.strip()))
     release_date = (d.get("release_date") or "").strip()
     comment = (d.get("comment") or "").strip()
+    # 백업 복원 때만 원래 작성일을 살려 넣는다(값이 없거나 형식이 틀리면 DB 기본값 = 오늘)
+    created_at = to_date(d.get("created_at"))
+
+    cols = ["title", "category", "rating", "metascore", "critic_source", "critic_url",
+            "steam_label", "steam_pct", "steam_url", "cover_url", "tags", "release_date", "comment"]
+    vals = [title, category, rating, metascore, critic_source, critic_url,
+            steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment]
+    if created_at:
+        cols_pos = cols + ["created_at"]
+        vals_pos = vals + [created_at]
+    else:
+        cols_pos, vals_pos = cols, vals
+    col_sql = ", ".join(cols_pos)
+    ph_sql = ", ".join(["?"] * len(cols_pos))
 
     db = get_db()
     try:
         if db.pg:
             row = db.one(
-                """INSERT INTO reviews
-                   (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
-                (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment),
+                f"INSERT INTO reviews ({col_sql}) VALUES ({ph_sql}) RETURNING id",
+                tuple(vals_pos),
             )
             new_id = row["id"] if row else None
         else:
             cur = db.run(
-                """INSERT INTO reviews
-                   (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date, comment),
+                f"INSERT INTO reviews ({col_sql}) VALUES ({ph_sql})",
+                tuple(vals_pos),
             )
             new_id = cur.lastrowid
         db.commit()
@@ -678,13 +720,27 @@ def update_review(rid):
             return jsonify(ok=False, error="not_found"), 404
         title = (d.get("title") or row["title"]).strip()
         category = (d.get("category") or row["category"]).strip()
-        rating = float(d.get("rating") or row["rating"] or 4.0)
-        ms = d.get("metascore", row["metascore"])
-        metascore = int(ms) if ms not in (None, "", "null") else None
+        rating = to_rating(d.get("rating"), to_rating(row["rating"], 4.0))
+        # 값이 이상하면(NaN·문자열) 기존 값을 지우지 않고 그대로 둔다
+        if "metascore" in d:
+            metascore = to_int(d.get("metascore"), None)
+            if metascore is None:
+                metascore = to_int(row["metascore"], None)
+        else:
+            metascore = to_int(row["metascore"], None)
+        # 출처(Metascore/로튼/스팀 등)가 바뀌어도 같이 저장되게 한다 — 예전엔 빠져 있었다.
+        critic_source = (d.get("critic_source") if "critic_source" in d else row.get("critic_source")) or ""
+        if not str(critic_source).strip() and metascore is not None:
+            critic_source = "Metacritic"
+        critic_source = str(critic_source).strip()
         critic_url = d.get("critic_url", row["critic_url"])
         steam_label = d.get("steam_label", row["steam_label"])
-        sp = d.get("steam_pct", row["steam_pct"])
-        steam_pct = int(sp) if sp not in (None, "", "null") else None
+        if "steam_pct" in d:
+            steam_pct = to_int(d.get("steam_pct"), None)
+            if steam_pct is None:
+                steam_pct = to_int(row["steam_pct"], None)
+        else:
+            steam_pct = to_int(row["steam_pct"], None)
         steam_url = d.get("steam_url", row["steam_url"])
         cover_url = d.get("cover_url", row["cover_url"])
         if "tags" in d:
@@ -696,10 +752,10 @@ def update_review(rid):
         comment = d.get("comment", row["comment"])
         db.run(
             """UPDATE reviews
-               SET title=?, category=?, rating=?, metascore=?, critic_url=?,
+               SET title=?, category=?, rating=?, metascore=?, critic_source=?, critic_url=?,
                    steam_label=?, steam_pct=?, steam_url=?, cover_url=?, tags=?, release_date=?, comment=?
                WHERE id=?""",
-            (title, category, rating, metascore, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date.strip(), comment, rid),
+            (title, category, rating, metascore, critic_source, critic_url, steam_label, steam_pct, steam_url, cover_url, tags, release_date.strip(), comment, rid),
         )
         db.commit()
     finally:
