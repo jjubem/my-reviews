@@ -679,7 +679,7 @@ function applyLockUI() {
   }
 }
 
-// 🖐️ 로고 5번 탭(2초 안에 5회) → 관리자 PIN 입력 창
+// 🖐️ 로고 5번 탭(탭 사이 3초 안) → 관리자 PIN 입력 창
 (function () {
   const logo = document.getElementById("logoArea");
   if (!logo) return;
@@ -689,7 +689,7 @@ function applyLockUI() {
     if (isAdmin()) return; // 이미 열려 있으면 그냥 무시 (실수로 잠기는 일 방지)
     taps += 1;
     clearTimeout(timer);
-    timer = setTimeout(function () { taps = 0; }, 2000);
+    timer = setTimeout(function () { taps = 0; }, 3000);
     if (taps >= 5) {
       taps = 0;
       clearTimeout(timer);
