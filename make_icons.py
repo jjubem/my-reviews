@@ -8,7 +8,7 @@ import sys
 
 from PIL import Image, ImageDraw
 
-BG = (0xF8, 0xF8, 0xF7)
+BG = (0xEA, 0xE7, 0xE2)
 DENSITIES = {
     "mdpi": (48, 108),
     "hdpi": (72, 162),
@@ -16,7 +16,7 @@ DENSITIES = {
     "xxhdpi": (144, 324),
     "xxxhdpi": (192, 432),
 }
-FOREGROUND_RATIO = 0.68
+FOREGROUND_RATIO = 0.9
 
 
 def rounded(img, size):
@@ -64,7 +64,7 @@ def main():
         f.write(
             '<?xml version="1.0" encoding="utf-8"?>\n'
             "<resources>\n"
-            '    <color name="ic_launcher_background">#F8F8F7</color>\n'
+            '    <color name="ic_launcher_background">#EAE7E2</color>\n'
             "</resources>\n"
         )
 
