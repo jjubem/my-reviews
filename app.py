@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import io
+import json
 import os
 import re
 import ssl
@@ -80,6 +81,15 @@ CREATE TABLE IF NOT EXISTS reviews (
 """
 
 
+SCHEMA_OW2 = """
+CREATE TABLE IF NOT EXISTS ow2_state (
+    id INTEGER PRIMARY KEY,
+    payload TEXT NOT NULL DEFAULT '{}',
+    updated_at BIGINT NOT NULL DEFAULT 0
+)
+"""
+
+
 class DB:
     """Thin sqlite/postgres wrapper: SQL uses '?' placeholders in both."""
 
@@ -141,6 +151,8 @@ def ensure_schema(db):
     if _READY["done"]:
         return
     db.run(SCHEMA_PG if db.pg else SCHEMA_SQLITE)
+    # 오버워치 통합판(ow2-archive) 폰·웹 동기화용 단일 레코드 테이블 (BIGINT는 SQLite에서도 허용)
+    db.run(SCHEMA_OW2)
     if db.pg:
         for col, typ in SCHEMA_COMMON_COLS:
             db.run(f"ALTER TABLE reviews ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -531,6 +543,77 @@ def cover_proxy():
     except Exception:
         pass
     return Response(status=404)
+
+
+# ── 오버워치 통합판(ow2-archive) 동기화 ─────────────────────────────────
+# 한 행(id = 1)에 통째로 JSON을 담는다. 읽기는 공개, 쓰기는 관리자 PIN 필요.
+@app.get("/api/ow2/load")
+def ow2_load():
+    db = get_db()
+    try:
+        row = db.one("SELECT payload, updated_at FROM ow2_state WHERE id = 1")
+    finally:
+        db.close()
+    if not row:
+        return jsonify(ok=True, payload=None, updated_at=0)
+    try:
+        payload = json.loads(row.get("payload") or "null")
+    except Exception:
+        payload = None
+    try:
+        updated_at = int(row.get("updated_at") or 0)
+    except Exception:
+        updated_at = 0
+    return jsonify(ok=True, payload=payload, updated_at=updated_at)
+
+
+@app.post("/api/ow2/save")
+def ow2_save():
+    denied = pin_required()
+    if denied:
+        return denied
+    d = request.get_json(silent=True) or {}
+    payload = d.get("payload")
+    if not isinstance(payload, dict):
+        return jsonify(ok=False, error="payload_required"), 400
+    try:
+        client_ts = int(d.get("updated_at") or 0)
+    except (TypeError, ValueError):
+        client_ts = 0
+    force = bool(d.get("force"))
+    blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+    db = get_db()
+    try:
+        row = db.one("SELECT payload, updated_at FROM ow2_state WHERE id = 1")
+        try:
+            server_ts = int((row or {}).get("updated_at") or 0)
+        except Exception:
+            server_ts = 0
+        if row and not force and client_ts < server_ts:
+            try:
+                server_payload = json.loads(row.get("payload") or "null")
+            except Exception:
+                server_payload = None
+            return (
+                jsonify(
+                    ok=False,
+                    error="conflict",
+                    server_updated_at=server_ts,
+                    server_payload=server_payload,
+                ),
+                409,
+            )
+        db.run(
+            """INSERT INTO ow2_state (id, payload, updated_at) VALUES (1, ?, ?)
+               ON CONFLICT (id) DO UPDATE
+               SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at""",
+            (blob, client_ts),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return jsonify(ok=True, updated_at=client_ts)
 
 
 @app.post("/api/reviews")

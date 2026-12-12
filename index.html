@@ -36,6 +36,13 @@
   }
   h1 { margin: 0; font-size: 20px; font-weight: 800; }
   .sub { font-size: 12px; color: var(--muted); }
+  /* 🖐️ 로고는 5번 탭하면 관리자 PIN 창이 열린다 (더블탭 확대·드래그 선택은 막는다) */
+  #logoArea {
+    touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    cursor: default;
+  }
   .btn {
     background: var(--accent); color: #111; border: none; border-radius: 10px;
     padding: 9px 14px; font-weight: 800; font-size: 13px; cursor: pointer;
@@ -231,14 +238,14 @@
 <body>
 <div class="wrap">
   <header>
-    <div>
+    <div id="logoArea">
       <h1>⭐ 내 리뷰 보관소</h1>
       <div class="sub">게임 · 영화 · 잡다한 것들 내 별점 &amp; 메타크리틱 · 스팀 · 로튼토마토 비교</div>
     </div>
-    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+    <div id="adminTools" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
       <button class="btn-sec" id="btnBackup" onclick="backupJSON()" style="display:none">📦 백업</button>
       <button class="btn" id="btnNewReview" onclick="toggleForm()" style="display:none">➕ 리뷰 쓰기</button>
-      <button class="btn-sec" id="btnLock" onclick="openLockModal()">🔒 관리자</button>
+      <button class="btn-sec" id="btnLock" onclick="lockNow()" style="display:none">🔒 잠금</button>
     </div>
   </header>
 
@@ -655,23 +662,41 @@ function applyLockUI() {
   const newBtn = document.getElementById("btnNewReview");
   const lockBtn = document.getElementById("btnLock");
   const backupBtn = document.getElementById("btnBackup");
+  const tools = document.getElementById("adminTools");
   if (!newBtn || !lockBtn) return;
   if (isAdmin()) {
+    if (tools) tools.style.display = "flex";
     newBtn.style.display = "inline-block";
     if (backupBtn) backupBtn.style.display = "inline-block";
-    lockBtn.textContent = "🔓 관리자 잠금";
-    lockBtn.style.color = "var(--accent)";
-    lockBtn.style.borderColor = "var(--accent)";
+    lockBtn.style.display = "inline-block";
   } else {
+    if (tools) tools.style.display = "none";
     newBtn.style.display = "none";
     if (backupBtn) backupBtn.style.display = "none";
-    lockBtn.textContent = "🔒 관리자";
-    lockBtn.style.color = "";
-    lockBtn.style.borderColor = "";
+    lockBtn.style.display = "none";
     const form = document.getElementById("formCard");
     if (form) form.style.display = "none";
   }
 }
+
+// 🖐️ 로고 5번 탭(2초 안에 5회) → 관리자 PIN 입력 창
+(function () {
+  const logo = document.getElementById("logoArea");
+  if (!logo) return;
+  let taps = 0;
+  let timer = null;
+  logo.addEventListener("click", function () {
+    if (isAdmin()) return; // 이미 열려 있으면 그냥 무시 (실수로 잠기는 일 방지)
+    taps += 1;
+    clearTimeout(timer);
+    timer = setTimeout(function () { taps = 0; }, 2000);
+    if (taps >= 5) {
+      taps = 0;
+      clearTimeout(timer);
+      openLockModal();
+    }
+  });
+})();
 
 window.openLockModal = function() {
   if (isAdmin()) { lockNow(); return; }
@@ -1654,7 +1679,7 @@ function emptyStateHtml() {
     if (filterTag !== "전체") bits.push("#" + esc(filterTag));
     return `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">🔍 ${bits.join(" · ")} 조건에 맞는 리뷰가 없어. 검색어나 필터를 바꿔 봐!</div>`;
   }
-  return `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${isAdmin() ? '아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!' : '아직 등록된 리뷰가 없어. (보기는 누구나, 작성은 관리자만 — 오른쪽 위 🔒 관리자)'}</div>`;
+  return `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted)">${isAdmin() ? '아직 남긴 리뷰가 없어! 위쪽 <b>➕ 리뷰 쓰기</b> 눌러서 첫 작품 등록해 봐!' : '아직 등록된 리뷰가 없어.'}</div>`;
 }
 
 function render() {
