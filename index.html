@@ -1617,9 +1617,18 @@ window.saveCurrentReviewCard = async function () {
       }, 25000, 1);
       const info = await res.json().catch(function () { return {}; });
       if (!res.ok || !info.ok || !info.path) throw new Error((info && info.error) || ("HTTP " + res.status));
-      const downloadUrl = info.token
+      let downloadUrl = info.token
         ? apiUrl("api/temp-png/" + encodeURIComponent(info.token) + ".png")
         : apiUrl(info.path);
+      // Capacitor APK는 server.url과 "같은 오리진(https)" 링크를 WebView 안에서 열어버린다.
+      // http로 한 번 거치면(301 → https) 다른 오리진으로 인식해 외부 브라우저/다운로드 핸들러로 넘긴다.
+      try {
+        const abs = new URL(downloadUrl, window.location.href);
+        if (abs.protocol === "https:" && abs.origin === window.location.origin) {
+          abs.protocol = "http:";
+          downloadUrl = abs.href;
+        }
+      } catch (e) {}
 
       // APK/WebView에서 location.href는 같은 WebView 안에서 처리돼 다운로드가 막힌다.
       // target=_blank 링크 클릭(또는 window.open)으로 외부 브라우저/시스템 다운로드 핸들러에 직접 넘긴다.
