@@ -249,7 +249,7 @@
   <header>
     <div id="logoArea" onclick="handleLogoClick()" title="누르면 초기화면으로">
       <h1>⭐ 내 리뷰 보관소</h1>
-      <div class="sub">게임 · 영화 · 맛집 · 가게 · 랜드마크 · 잡다한 것들 내 별점 &amp; 메타크리틱 · 스팀 · 로튼토마토 비교</div>
+      <div class="sub">게임 · 영화 · 잡다한 것들 내 별점 &amp; 메타크리틱 · 스팀 · 로튼토마토 비교</div>
     </div>
     <div id="adminTools" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
       <button class="btn-sec" id="btnBackup" onclick="backupJSON()" style="display:none">📦 백업</button>
@@ -283,9 +283,6 @@
           <option value="영화">🎬 영화</option>
           <option value="드라마">📺 드라마/시리즈</option>
           <option value="책">📚 책/만화</option>
-          <option value="맛집">🍽️ 맛집</option>
-          <option value="가게">🛍️ 가게</option>
-          <option value="랜드마크">📍 랜드마크</option>
           <option value="기타">✨ 기타 잡다</option>
         </select>
       </div>
@@ -499,37 +496,6 @@ function jsArg(s) {
 function safeUrl(u) {
   const v = String(u === null || u === undefined ? "" : u).trim();
   return /^https?:\/\//i.test(v) ? v : "#";
-}
-
-// 카테고리별 대표 이모지 (공유카드·상세모달·목록 공통)
-function catGlyph(cat) {
-  const k = String(cat === null || cat === undefined ? "" : cat).trim();
-  if (k === "맛집") return "🍽️";
-  if (k === "가게") return "🛍️";
-  if (k === "랜드마크") return "📍";
-  if (k === "영화") return "🎬";
-  if (k === "드라마") return "📺";
-  if (k === "책") return "📚";
-  if (k === "게임") return "🎮";
-  return "✨";
-}
-
-// 평론 점수 배지(스팀·로튼토마토·메타크리틱) — 목록 카드와 상세모달 공통
-function extBadgeHtml(x) {
-  const steamBadge = x.steam_label ? (() => {
-    const lbl = String(x.steam_label);
-    const isRT = lbl.startsWith("🍅") || lbl.startsWith("🍿") || (x.steam_url || "").includes("rottentomatoes.com");
-    const style = isRT ? 'style="background:rgba(250,50,10,0.14);border-color:rgba(250,50,10,0.35);color:#ff6b4a"' : "";
-    const pctText = (x.steam_pct !== null && x.steam_pct !== undefined) ? ` ${x.steam_pct}%` : "";
-    // 라벨이 이미 아이콘으로 시작하면(⭐ 구글 4.0 등) 👍를 또 붙이지 않는다
-    const prefix = /^[가-힣A-Za-z0-9]/.test(lbl) ? "👍 " : "";
-    const txt = isRT ? lbl : (prefix + lbl + pctText);
-    return `<a class="steam-pill" ${style} href="${esc(safeUrl(x.steam_url))}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>`;
-  })() : "";
-  const mcBadge = (x.metascore !== null && x.metascore !== undefined)
-    ? `<a class="mc-mini ${metaCls(x.metascore)}" href="${esc(safeUrl(x.critic_url))}" target="_blank" rel="noopener noreferrer" title="Metascore ${x.metascore}">${x.metascore}</a>`
-    : "";
-  return steamBadge + mcBadge;
 }
 
 // 리뷰 목록 실시간 검색 (제목·한줄평·태그, 대소문자 무시)
@@ -886,6 +852,7 @@ function applyLockUI() {
 
   window.handleLogoClick = function () {
     clearTimeout(homeTimer);
+    homeTimer = null;
     if (isAdmin()) { goHomeReset(); return; }
     taps += 1;
     clearTimeout(tapTimer);
@@ -897,12 +864,14 @@ function applyLockUI() {
       openLockModal();
       return;
     }
-    // 한 번 누르고 멈추면 초기화면으로 (짧은 시간에 이어서 누르면 5번 탭으로 이어짐)
-    homeTimer = setTimeout(function () {
-      taps = 0;
-      clearTimeout(tapTimer);
-      goHomeReset();
-    }, 450);
+    // 한 번 누르고 멈추면 초기화면으로 (이어서 누르기 시작하면 5번 탭으로 이어짐)
+    if (taps === 1) {
+      homeTimer = setTimeout(function () {
+        taps = 0;
+        clearTimeout(tapTimer);
+        goHomeReset();
+      }, 700);
+    }
   };
 
   // 지금 하는 작업이 남아 있는지 — 작성/수정 폼, 작업 모달, 배너 순서 편집 중
@@ -1067,11 +1036,11 @@ window.openDetailModal = function(id) {
     <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:10px">
       ${coverImgTag(x, "cover-thumb")}
       <div style="min-width:0;flex:1">
-        <div class="sub" style="margin-bottom:3px">${catGlyph(x.category)} ${esc(x.category)} · ${esc(x.created_at || "")}</div>
+        <div class="sub" style="margin-bottom:3px">${esc(x.category)} · ${esc(x.created_at || "")}</div>
         <strong style="font-size:16px;display:block;margin-bottom:6px">${esc(x.title)}</strong>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           ${renderStarsReadonly(x.rating, 18)}
-          ${extBadgeHtml(x)}
+          ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:28px;height:28px;font-size:14px">${x.metascore}</span>` : ""}
         </div>
       </div>
     </div>
@@ -1562,7 +1531,7 @@ async function buildReviewCard(x) {
     bgp.addColorStop(0, "#243044"); bgp.addColorStop(1, "#0f141c");
     ctx.fillStyle = bgp; ctx.fillRect(PX, PY, PW, PH);
     const catKey = cardCleanText(x.category);
-    const glyph = catGlyph(catKey);
+    const glyph = catKey === "영화" ? "🎬" : catKey === "드라마" ? "📺" : catKey === "책" ? "📚" : catKey === "게임" ? "🎮" : "✨";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.font = "800 128px " + CARD_FONT;
     ctx.fillText(glyph, PX + PW / 2, PY + PH / 2 - 14);
@@ -2194,7 +2163,7 @@ function render() {
     <div class="kpi"><div class="v" style="color:var(--good)">${avgMeta}</div><div class="k">평균 메타스코어</div></div>
   `;
 
-  const cats = ["전체", "게임", "영화", "드라마", "책", "맛집", "가게", "랜드마크", "기타"];
+  const cats = ["전체", "게임", "영화", "드라마", "책", "기타"];
   document.getElementById("catChips").innerHTML = cats.map(c =>
     `<button class="chip ${filterCat===c?'active':''}" onclick="filterCat='${c}';render()">${c}</button>`
   ).join("");
@@ -2247,6 +2216,18 @@ function render() {
   }
 
   document.getElementById("list").innerHTML = list.map(x => {
+    const extBadge = x.steam_label ? (() => {
+      const isRT = x.steam_label.startsWith("🍅") || x.steam_label.startsWith("🍿") || (x.steam_url || "").includes("rottentomatoes.com");
+      const style = isRT ? 'style="background:rgba(250,50,10,0.14);border-color:rgba(250,50,10,0.35);color:#ff6b4a"' : "";
+      const pctText = (x.steam_pct !== null && x.steam_pct !== undefined) ? ` ${x.steam_pct}%` : "";
+      const txt = isRT ? x.steam_label : (x.steam_pct !== null && x.steam_pct !== undefined ? `👍 ${x.steam_label}${pctText}` : `👍 ${x.steam_label}`);
+      return `<a class="steam-pill" ${style} href="${esc(safeUrl(x.steam_url))}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>`;
+    })() : "";
+
+    const mcBadge = (x.metascore !== null && x.metascore !== undefined)
+      ? `<a class="mc-mini ${metaCls(x.metascore)}" href="${esc(safeUrl(x.critic_url))}" target="_blank" rel="noopener noreferrer" title="Metascore ${x.metascore}">${x.metascore}</a>`
+      : "";
+
     return `
     <div class="rev-card">
       ${coverImgTag(x, "cover-thumb")}
@@ -2254,12 +2235,13 @@ function render() {
         <div class="rev-head">
           <div style="min-width:0">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px">
-              <span class="cat-pill" style="margin-right:0">${catGlyph(x.category)} ${esc(x.category)}</span>
+              <span class="cat-pill" style="margin-right:0">${esc(x.category)}</span>
               <strong style="font-size:15px;line-height:1.25">${esc(x.title)}</strong>
             </div>
           </div>
           <div class="rev-badges">
-            ${extBadgeHtml(x)}
+            ${extBadge}
+            ${mcBadge}
             ${isAdmin() ? `<button class="icon-edit-btn" onclick="editReview(${x.id})">✏️</button>` : ""}
           </div>
         </div>
