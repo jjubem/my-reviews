@@ -5,9 +5,13 @@ import io
 import json
 import os
 import re
+import secrets
 import ssl
 import sqlite3
+import threading
+import time
 import urllib.parse
+from collections import OrderedDict
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
@@ -245,6 +249,7 @@ def add_cors_headers(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Pin"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    resp.headers["Access-Control-Expose-Headers"] = "Content-Disposition, Content-Length"
     resp.headers["Access-Control-Max-Age"] = "86400"
     resp.headers["Vary"] = "Origin"
     return resp
@@ -576,6 +581,93 @@ def cover_proxy():
     except Exception:
         pass
     return Response(status=404)
+
+
+# ── 공유카드 임시 PNG (메모리 캐시 · 5분 · 최대 30건) ─────────────────
+# Android WebView(APK)는 data:/blob: <a download>와 <img> 길게 눌러 저장을 막는 경우가 많아
+# 프런트가 만든 PNG를 잠깐 서버에 올려 두고, 첨부(attachment) 헤더가 붙은 URL로 내려받게 한다.
+TEMP_PNG_TTL = 300          # 5분
+TEMP_PNG_MAX = 30           # 최대 보관 건수
+TEMP_PNG_MAX_B64 = 12 * 1024 * 1024  # base64 문자열 상한
+TEMP_PNG_MAX_BYTES = 8 * 1024 * 1024  # 실제 PNG 바이트 상한
+_TEMP_PNG = OrderedDict()   # token -> {bytes, expires, filename}
+_TEMP_PNG_LOCK = threading.Lock()
+
+
+def _temp_png_cleanup(now=None):
+    now = time.time() if now is None else now
+    for tok in [t for t, v in _TEMP_PNG.items() if v["expires"] <= now]:
+        _TEMP_PNG.pop(tok, None)
+
+
+def _temp_png_filename(name):
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "")).strip(".-")
+    if not base:
+        base = "review-card.png"
+    if not base.lower().endswith(".png"):
+        base += ".png"
+    return base[:80]
+
+
+@app.post("/api/temp-png")
+def temp_png_upload():
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return jsonify(ok=False, error="json_required"), 400
+    raw = d.get("data") or d.get("blob") or d.get("image") or ""
+    if not isinstance(raw, str) or not raw.strip():
+        return jsonify(ok=False, error="image_required"), 400
+    raw = raw.strip()
+    if raw.startswith("data:"):
+        m = re.match(r"^data:image/png;base64,(.*)$", raw, re.S | re.I)
+        if not m:
+            return jsonify(ok=False, error="png_data_url_required"), 400
+        b64 = m.group(1)
+    else:
+        b64 = raw
+    b64 = re.sub(r"\s+", "", b64)
+    if len(b64) > TEMP_PNG_MAX_B64:
+        return jsonify(ok=False, error="too_large"), 413
+    try:
+        png = base64.b64decode(b64, validate=True)
+    except Exception:
+        return jsonify(ok=False, error="bad_base64"), 400
+    if len(png) > TEMP_PNG_MAX_BYTES:
+        return jsonify(ok=False, error="too_large"), 413
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        return jsonify(ok=False, error="not_png"), 400
+    token = secrets.token_urlsafe(16)
+    filename = _temp_png_filename(d.get("filename") or d.get("name") or "review-card.png")
+    now = time.time()
+    with _TEMP_PNG_LOCK:
+        _temp_png_cleanup(now)
+        while len(_TEMP_PNG) >= TEMP_PNG_MAX:
+            _TEMP_PNG.popitem(last=False)
+        _TEMP_PNG[token] = {"bytes": png, "expires": now + TEMP_PNG_TTL, "filename": filename}
+    return jsonify(
+        ok=True,
+        token=token,
+        path="/api/temp-png/" + token + ".png",
+        filename=filename,
+        expires_in=TEMP_PNG_TTL,
+    )
+
+
+@app.get("/api/temp-png/<token>.png")
+def temp_png_get(token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", token or ""):
+        return jsonify(ok=False, error="not_found"), 404
+    now = time.time()
+    with _TEMP_PNG_LOCK:
+        _temp_png_cleanup(now)
+        entry = _TEMP_PNG.get(token)
+    if not entry:
+        return jsonify(ok=False, error="not_found_or_expired"), 404
+    resp = Response(entry["bytes"], mimetype="image/png")
+    resp.headers["Content-Disposition"] = 'attachment; filename="' + entry["filename"] + '"'
+    resp.headers["Content-Length"] = str(len(entry["bytes"]))
+    resp.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return resp
 
 
 # ── 오버워치 통합판(ow2-archive) 동기화 ─────────────────────────────────

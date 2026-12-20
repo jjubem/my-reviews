@@ -97,8 +97,8 @@
   .steam-pill {
     display: inline-flex; align-items: center; gap: 5px;
     background: var(--steam-bg); border: 1px solid rgba(102,192,244,0.3);
-    color: var(--steam-fg); border-radius: 8px; padding: 4px 8px;
-    font-size: 11px; font-weight: 700; text-decoration: none;
+    color: var(--steam-fg); border-radius: 9px; padding: 6px 11px;
+    font-size: 13.5px; font-weight: 700; line-height: 1.15; text-decoration: none; white-space: nowrap;
   }
 
   /* 5-Star half-step touch input */
@@ -125,12 +125,13 @@
     border-radius: 13px; padding: 11px 12px; display: flex; gap: 12px; align-items: stretch;
   }
   .rev-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
-  .rev-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-  .rev-badges { display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .rev-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px 8px; flex-wrap: wrap; }
+  .rev-head > div:first-child { flex: 1 1 auto; min-width: 0; }
+  .rev-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
   .mc-mini {
-    width: 28px; height: 28px; border-radius: 6px;
+    width: 38px; height: 38px; border-radius: 8px;
     display: grid; place-items: center; flex-shrink: 0;
-    font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 15px;
+    font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 20px; line-height: 1;
     text-decoration: none;
   }
   .icon-edit-btn {
@@ -139,12 +140,6 @@
     flex-shrink: 0;
   }
   .rev-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .steam-pill {
-    display: inline-flex; align-items: center; gap: 4px;
-    background: var(--steam-bg); border: 1px solid rgba(102,192,244,0.3);
-    color: var(--steam-fg); border-radius: 6px; padding: 3px 7px;
-    font-size: 11px; font-weight: 700; text-decoration: none; white-space: nowrap;
-  }
   .view-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
   .view-tab {
     flex: 1; padding: 9px 12px; border-radius: 11px; font-weight: 800; font-size: 13px;
@@ -212,10 +207,16 @@
     display: none; place-items: center; padding: 16px; z-index: 120;
   }
   .modal-backdrop.open { display: grid; }
+  /* 상세·공유카드 모달은 다른 모달(삭제·잠금·백업·복원)보다 항상 위에 뜬다 */
+  #detailModal { z-index: 200; }
   .modal-box {
     width: 100%; max-width: 340px; background: var(--surface);
     border: 1px solid var(--border); border-radius: 16px; padding: 16px;
+    max-height: calc(100vh - 32px); overflow-y: auto;
   }
+  .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .card-actions > button { flex: 1 1 auto; padding: 11px 12px; font-size: 13px; white-space: nowrap; }
+  .card-actions #btnSaveCard { flex: 2 1 140px; }
   #backupModal .modal-box, #restoreModal .modal-box { max-width: 460px; }
   #restoreText {
     min-height: 140px; max-height: 36vh; resize: vertical; width: 100%;
@@ -233,7 +234,7 @@
     position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom));
     transform: translateX(-50%); background: var(--accent); color: #111;
     padding: 9px 16px; border-radius: 99px; font-weight: 800; font-size: 13px;
-    opacity: 0; pointer-events: none; transition: 0.2s; z-index: 99;
+    opacity: 0; pointer-events: none; transition: 0.2s; z-index: 300;
   }
   .toast.show { opacity: 1; }
   /* 🏷️ 태그 메뉴 2줄 접기 */
@@ -943,6 +944,7 @@ window.setViewMode = function(m) {
 
 window.closeDetailModal = function() {
   document.getElementById("detailModal").classList.remove("open");
+  currentReviewCard = null;
 };
 
 window.openDetailModal = function(id) {
@@ -957,7 +959,7 @@ window.openDetailModal = function(id) {
         <strong style="font-size:16px;display:block;margin-bottom:6px">${esc(x.title)}</strong>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           ${renderStarsReadonly(x.rating, 18)}
-          ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:24px;height:24px;font-size:13px">${x.metascore}</span>` : ""}
+          ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:32px;height:32px;font-size:17px">${x.metascore}</span>` : ""}
         </div>
       </div>
     </div>
@@ -990,13 +992,8 @@ window.downloadBannerPNG = async function(tag) {
     const src = bestCover(it);
     if (src) {
       try {
-        const img = await new Promise((res, rej) => {
-          const im = new Image();
-          im.crossOrigin = "anonymous";
-          im.onload = () => res(im);
-          im.onerror = rej;
-          im.src = src;
-        });
+        const img = await loadCardImage(src, 10000);
+        if (!img) throw new Error("cover load failed");
         const scale = Math.max(sliceW / img.width, H / img.height);
         const dw = img.width * scale, dh = img.height * scale;
         ctx.save();
@@ -1013,7 +1010,13 @@ window.downloadBannerPNG = async function(tag) {
     }
   }
 
-  const dataUrl = canvas.toDataURL("image/png");
+  let dataUrl;
+  try {
+    dataUrl = canvas.toDataURL("image/png");
+  } catch (e) {
+    toast("배너 이미지를 만들 수 없어 (표지 보안 제한)");
+    return;
+  }
   const fileName = `series-${tag}.png`;
 
   // 1) 안드로이드/WebView(APK)에서는 공유 시트로 저장·공유 (데스크톱은 아래 <a download>로)
@@ -1065,6 +1068,8 @@ function showBannerImageModal(dataUrl, tag) {
 const CARD_W = 1080;
 const CARD_H = 1350;
 const CARD_FONT = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
+// 지금 열려 있는 공유 카드(저장·공유 버튼이 다시 쓸 수 있게 보관)
+let currentReviewCard = null;
 
 function cardHtmlEsc(s) {
   return String(s === null || s === undefined ? "" : s)
@@ -1090,18 +1095,68 @@ function cardCleanText(v) {
     .trim();
 }
 
-function loadCardImage(src, timeoutMs) {
+function loadCardImageFromBlob(blob, timeoutMs) {
   return new Promise(function (resolve) {
-    if (!src) { resolve(null); return; }
+    const objUrl = URL.createObjectURL(blob);
     const im = new Image();
     let done = false;
-    const finish = function (v) { if (!done) { done = true; resolve(v); } };
-    // 다른 오리진(GitHub Pages → Render 표지 프록시)에서도 캔버스에 그릴 수 있게 CORS 요청
-    try { im.crossOrigin = "anonymous"; } catch (e) {}
+    const finish = function (v) {
+      if (done) return;
+      done = true;
+      try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      resolve(v);
+    };
     im.onload = function () { finish(im); };
     im.onerror = function () { finish(null); };
     setTimeout(function () { finish(null); }, timeoutMs || 10000);
-    im.src = src;
+    im.src = objUrl;
+  });
+}
+
+// 캔버스를 절대 오염(taint)시키지 않는 표지 로더.
+// - data: URL은 그대로 로드 (오염 없음)
+// - http(s)는 CORS fetch → blobURL 이미지로 먼저 시도 (GitHub Pages → Render 표지 프록시도 CORS * 라 가능)
+// - fetch가 막히면 crossOrigin="anonymous" 이미지로 재시도 (CORS가 없으면 onerror → 포스터 없이 그림)
+// 어느 쪽도 실패하면 null을 돌려줘 toDataURL이 보안 에러로 묶이지 않는다.
+function loadCardImage(src, timeoutMs) {
+  return new Promise(function (resolve) {
+    if (!src) { resolve(null); return; }
+    const s = String(src);
+    if (s.indexOf("data:") === 0 || s.indexOf("blob:") === 0) {
+      const im = new Image();
+      let done = false;
+      const finish = function (v) { if (!done) { done = true; resolve(v); } };
+      im.onload = function () { finish(im); };
+      im.onerror = function () { finish(null); };
+      setTimeout(function () { finish(null); }, timeoutMs || 10000);
+      im.src = s;
+      return;
+    }
+    if (!/^https?:\/\//i.test(s)) { resolve(null); return; }
+    let settled = false;
+    const done = function (v) { if (!settled) { settled = true; resolve(v); } };
+    const tryCorsImage = function () {
+      const im = new Image();
+      let fin = false;
+      const finish = function (v) { if (!fin) { fin = true; done(v); } };
+      try { im.crossOrigin = "anonymous"; } catch (e) {}
+      im.onload = function () { finish(im); };
+      im.onerror = function () { finish(null); };
+      setTimeout(function () { finish(null); }, timeoutMs || 10000);
+      im.src = s;
+    };
+    try {
+      fetch(s, { mode: "cors", credentials: "omit", cache: "force-cache" })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
+        .then(function (blob) {
+          if (!blob || !blob.size) throw new Error("empty");
+          return loadCardImageFromBlob(blob, timeoutMs);
+        })
+        .then(function (im) { if (im) done(im); else tryCorsImage(); })
+        .catch(function () { tryCorsImage(); });
+    } catch (e) {
+      tryCorsImage();
+    }
   });
 }
 
@@ -1455,13 +1510,96 @@ function showReviewCardModal(dataUrl, x) {
   document.getElementById("detailModalBody").innerHTML = `
     <div class="sub" style="margin-bottom:8px">🃏 ${cardHtmlEsc(x.title)} · 1장 카드</div>
     <img src="${dataUrl}" alt="리뷰 공유 카드" style="width:100%;border-radius:12px;display:block">
-    <div class="sub" style="margin-top:8px;line-height:1.5">앱에서 자동 저장이 안 되면 이미지를 길게 눌러 저장해 줘.</div>
-    <div style="display:flex;justify-content:flex-end;margin-top:10px">
+    <div class="sub" style="margin-top:8px;line-height:1.5">💾 이미지 저장을 누르면 다운로드 폴더에 PNG로 저장돼. 안 되면 📤 공유로 보내 줘!</div>
+    <div class="card-actions">
+      <button class="btn" id="btnSaveCard" onclick="saveCurrentReviewCard()">💾 이미지 저장</button>
+      <button class="btn-sec" id="btnShareCard" onclick="shareCurrentReviewCard()">📤 공유</button>
       <button class="btn-sec" onclick="closeDetailModal()">닫기</button>
     </div>
   `;
   document.getElementById("detailModal").classList.add("open");
 }
+
+function canvasToPngBlob(canvas) {
+  return new Promise(function (resolve) {
+    try { canvas.toBlob(function (b) { resolve(b || null); }, "image/png"); }
+    catch (e) { resolve(null); }
+  });
+}
+
+// Android WebView(APK·인앱 WebView)에서는 data:/blob: 다운로드가 막히는 경우가 많다.
+function isAndroidWebViewEnv() {
+  const ua = String(navigator.userAgent || "");
+  if (window.Capacitor && (typeof window.Capacitor.isNativePlatform !== "function" || window.Capacitor.isNativePlatform())) return true;
+  if (/Android/i.test(ua) && (/;\s*wv\)/i.test(ua) || /Version\/[\d.]+ Chrome/i.test(ua))) return true;
+  return false;
+}
+
+window.saveCurrentReviewCard = async function () {
+  const cur = currentReviewCard;
+  if (!cur || !cur.canvas) { toast("공유 카드를 먼저 만들어 줘!"); return; }
+  const btn = document.getElementById("btnSaveCard");
+  const prev = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ 저장 중..."; }
+  try {
+    const blob = await canvasToPngBlob(cur.canvas);
+    if (!blob) throw new Error("PNG 생성 실패");
+
+    if (isAndroidWebViewEnv()) {
+      // APK/WebView: 서버에 잠깐 올려 attachment URL로 내려받게 한다 (기기 다운로드 폴더로 저장)
+      const res = await fetchWithRetry(apiUrl("api/temp-png"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: cur.dataUrl, filename: cur.fileName })
+      }, 25000, 1);
+      const info = await res.json().catch(function () { return {}; });
+      if (!res.ok || !info.ok || !info.path) throw new Error((info && info.error) || ("HTTP " + res.status));
+      const downloadUrl = apiUrl(info.path);
+      toast("💾 다운로드 폴더로 저장 중...");
+      // WebView의 DownloadListener(또는 브라우저 다운로드 관리자)가 받도록 첨부 URL을 연다
+      try { window.location.href = downloadUrl; } catch (e) {}
+      return;
+    }
+
+    // 일반 브라우저: Blob 링크로 바로 저장
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = cur.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { try { URL.revokeObjectURL(objUrl); } catch (e) {} }, 10000);
+    toast("💾 이미지 저장 완료!");
+  } catch (e) {
+    toast("저장 실패: " + ((e && e.message) || "잠시 후 다시 눌러 줘"));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prev || "💾 이미지 저장"; }
+  }
+};
+
+window.shareCurrentReviewCard = async function () {
+  const cur = currentReviewCard;
+  if (!cur || !cur.canvas) { toast("공유 카드를 먼저 만들어 줘!"); return; }
+  if (typeof navigator.share !== "function") {
+    toast("이 앱에선 공유 시트가 없어. 💾 이미지 저장을 눌러 줘!");
+    return;
+  }
+  try {
+    const blob = await canvasToPngBlob(cur.canvas);
+    if (!blob) throw new Error("PNG 생성 실패");
+    const file = new File([blob], cur.fileName, { type: "image/png" });
+    if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [file] })) {
+      toast("이 브라우저는 이미지 공유가 안 돼. 💾 이미지 저장을 눌러 줘!");
+      return;
+    }
+    await navigator.share({ files: [file], title: cur.title + " 리뷰 카드" });
+    toast("📤 공유 완료!");
+  } catch (e) {
+    if (e && e.name === "AbortError") return;
+    toast("공유를 못 열었어. 💾 이미지 저장을 눌러 줘!");
+  }
+};
 
 window.shareReviewCard = async function (id) {
   const x = items.find(function (it) { return it.id === id; });
@@ -1482,39 +1620,9 @@ window.shareReviewCard = async function (id) {
     return;
   }
   const fileName = "review-card-" + id + ".png";
-
-  // 1) 안드로이드/WebView(APK·앱)에서는 공유 시트로 저장·공유
-  const isAndroid = /Android/i.test(navigator.userAgent || "");
-  if (isAndroid && navigator.canShare && typeof File !== "undefined") {
-    try {
-      const blob = await new Promise(function (res) { canvas.toBlob(res, "image/png"); });
-      if (blob) {
-        const file = new File([blob], fileName, { type: "image/png" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: cardCleanText(x.title) + " 리뷰 카드" });
-          showReviewCardModal(dataUrl, x);
-          toast("공유 카드 준비 완료!");
-          return;
-        }
-      }
-    } catch (e) {
-      // 공유 취소·실패하면 아래 저장·미리보기 경로로 계속
-    }
-  }
-
-  // 2) 데스크톱 브라우저는 <a download>
-  try {
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } catch (e) {}
-
-  // 3) 자동 저장이 막히는 환경을 위해 미리보기도 띄움
+  currentReviewCard = { id: id, title: cardCleanText(x.title), canvas: canvas, dataUrl: dataUrl, fileName: fileName };
   showReviewCardModal(dataUrl, x);
-  toast("공유 카드 PNG 만들었어!");
+  toast("🃏 공유 카드 준비 완료! 💾 이미지 저장을 눌러 줘");
 };
 /* ── 🃏 1장 공유 카드 끝 ─────────────────────────────────────── */
 
@@ -1755,7 +1863,7 @@ async function searchCritic() {
           </div>
         </div>
         <div class="mc-box" style="padding:4px 7px">
-          <div class="mc-square ${metaCls(x.score)}" style="width:32px;height:32px;font-size:16px">${esc(x.score ?? "-")}</div>
+          <div class="mc-square ${metaCls(x.score)}" style="width:38px;height:38px;font-size:20px">${esc(x.score ?? "-")}</div>
         </div>
       </div>
     `;
