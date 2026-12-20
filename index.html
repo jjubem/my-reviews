@@ -97,8 +97,8 @@
   .steam-pill {
     display: inline-flex; align-items: center; gap: 5px;
     background: var(--steam-bg); border: 1px solid rgba(102,192,244,0.3);
-    color: var(--steam-fg); border-radius: 9px; padding: 6px 11px;
-    font-size: 13.5px; font-weight: 700; line-height: 1.15; text-decoration: none; white-space: nowrap;
+    color: var(--steam-fg); border-radius: 7px; padding: 4px 9px;
+    font-size: 12px; font-weight: 700; line-height: 1.15; text-decoration: none; white-space: nowrap;
   }
 
   /* 5-Star half-step touch input */
@@ -129,9 +129,9 @@
   .rev-head > div:first-child { flex: 1 1 auto; min-width: 0; }
   .rev-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
   .mc-mini {
-    width: 38px; height: 38px; border-radius: 8px;
+    width: 32px; height: 32px; border-radius: 7px;
     display: grid; place-items: center; flex-shrink: 0;
-    font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 20px; line-height: 1;
+    font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 17px; line-height: 1;
     text-decoration: none;
   }
   .icon-edit-btn {
@@ -959,7 +959,7 @@ window.openDetailModal = function(id) {
         <strong style="font-size:16px;display:block;margin-bottom:6px">${esc(x.title)}</strong>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           ${renderStarsReadonly(x.rating, 18)}
-          ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:32px;height:32px;font-size:17px">${x.metascore}</span>` : ""}
+          ${x.metascore !== null && x.metascore !== undefined ? `<span class="mc-mini ${metaCls(x.metascore)}" style="width:28px;height:28px;font-size:14px">${x.metascore}</span>` : ""}
         </div>
       </div>
     </div>
@@ -1863,7 +1863,7 @@ async function searchCritic() {
           </div>
         </div>
         <div class="mc-box" style="padding:4px 7px">
-          <div class="mc-square ${metaCls(x.score)}" style="width:38px;height:38px;font-size:20px">${esc(x.score ?? "-")}</div>
+          <div class="mc-square ${metaCls(x.score)}" style="width:32px;height:32px;font-size:16px">${esc(x.score ?? "-")}</div>
         </div>
       </div>
     `;
